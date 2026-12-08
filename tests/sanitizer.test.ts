@@ -26,6 +26,17 @@ On Mon, Nov 30, Agency wrote:
     expect(res.cleanedText).toBe('Need a 4-page website for our bakery with contact form.');
     expect(res.cleanedText).not.toContain('WordPress');
     expect(res.cleanedText).not.toContain('ERP');
+
+    const thanksEmail = `From: Priya Nair <priya@vervehealth.io>
+Subject: Redesign
+
+Need a 6-page customer portal by May 22, 2026.
+
+Thanks,
+Priya Nair
+VerveHealth | +91-9876543210`;
+    const resThanks = stripThreadsAndSignatures(thanksEmail);
+    expect(resThanks.cleanedText).toBe('Need a 6-page customer portal by May 22, 2026.');
   });
 
   it('redacts emails, phones, and API secrets locally and restores them losslessly', () => {

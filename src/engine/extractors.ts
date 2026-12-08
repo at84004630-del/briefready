@@ -296,6 +296,15 @@ export function extractConfirmedAndUnclear(rawText: string): AuditFinding[] {
       if (quote.toLowerCase() === 'fast' && /\bunder\s+\d+(?:\.\d+)?s\b/i.test(rawText.slice(end, end + 20))) {
         continue;
       }
+      if (
+        rule.id === 'vague-flexible-time' &&
+        quote.toLowerCase() === 'tbd' &&
+        /\b(?:copy|copywriting|content|hosting|maintenance|design|assets|details|price|budget)\s+$/i.test(
+          rawText.slice(Math.max(0, start - 20), start)
+        )
+      ) {
+        continue;
+      }
 
       seenSpans.add(spanKey);
       const citation = makeCitation(rawText, start, quote);
@@ -366,6 +375,33 @@ export function extractConfirmedAndUnclear(rawText: string): AuditFinding[] {
         sourceEngine: 'deterministic',
       });
     }
+  }
+
+  // Catch explicit exclusion clauses even when the excluded noun is not in the feature catalog
+  const explicitExclusionRegex =
+    /\b(?:do\s+not\s+(?:include|add|build|use|want|need)|don't\s+(?:include|add|build|use|want|need)|without|exclude|excluding|skip|avoid)\s+(?:any\s+|an?\s+|the\s+)?([a-z][a-z0-9.+-]*(?:\s+[a-z0-9.+-]+){0,2}?)(?=\s*(?:,|and\s+(?:do\s+not|don't|no|without)|but|\.|;|$|\n))/gi;
+  const IGNORED_EXCLUSION_PHRASES = new Set(['it', 'that', 'this', 'anything', 'more', 'any', 'problems', 'worries']);
+  let exclMatch: RegExpExecArray | null;
+  while ((exclMatch = explicitExclusionRegex.exec(rawText)) !== null) {
+    const targetPhrase = exclMatch[1].trim();
+    if (!targetPhrase || IGNORED_EXCLUSION_PHRASES.has(targetPhrase.toLowerCase())) continue;
+    const relOffset = exclMatch[0].lastIndexOf(targetPhrase);
+    const start = exclMatch.index + Math.max(0, relOffset);
+    const end = start + targetPhrase.length;
+    const alreadyExcluded = findings.some(
+      (f) => f.status === 'OutOfScope' && f.citation && start <= f.citation.end && end >= f.citation.start
+    );
+    if (alreadyExcluded) continue;
+    const citation = makeCitation(rawText, start, targetPhrase);
+    findings.push({
+      id: `f-${idCounter++}`,
+      status: 'OutOfScope',
+      category: 'Exclusion',
+      title: `Explicitly excluded: ${citation.quote}`,
+      detail: `Client explicitly excluded "${citation.quote}" — keep out of deliverables and v1 estimates.`,
+      citation,
+      sourceEngine: 'deterministic',
+    });
   }
 
   // Fallback if meaningful text yields zero confirmed/excluded/unclear signals

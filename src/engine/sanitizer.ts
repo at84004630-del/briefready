@@ -85,7 +85,7 @@ export function stripThreadsAndSignatures(raw: string): ThreadStripResult {
     // Stop at common sign-off if followed only by short name/title/company lines (signature block)
     if (
       kept.some((l) => l.trim().length > 0) &&
-      /^(Best regards|Kind regards|Warm regards|Regards|Cheers|Sincerely|Thanks & regards),?$/i.test(
+      /^(Best regards|Kind regards|Warm regards|Regards|Cheers|Sincerely|Thanks & regards|Thanks|Thank you|Best|Warmly),?$/i.test(
         trimmed
       )
     ) {

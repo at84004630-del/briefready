@@ -209,7 +209,7 @@ export const VAGUE_TERM_RULES: VagueTermRule[] = [
   },
   {
     id: 'vague-content',
-    pattern: /\b(we(?:'ll| will)? figure out (?:content|copy|photos|details) later|content tbd|copy tbd|re-?use some old (?:text|content)|details tbd)\b/gi,
+    pattern: /\b(we(?:'ll| will)? figure out (?:content|copy|photos|details) later|(?:content|copy|copywriting|details) tbd|re-?use some old (?:text|content))\b/gi,
     label: 'Deferred content or asset decision',
     category: 'Responsibility',
     decisionKey: 'content_ownership',

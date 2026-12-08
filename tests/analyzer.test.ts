@@ -138,4 +138,21 @@ describe('BriefReady deterministic analyzer', () => {
     expect(wellRes.stats.readinessPct).toBeGreaterThanOrEqual(65);
     expect(wellRes.findings.filter((f) => f.status === 'Unclear').length).toBe(0);
   });
+
+  it('captures explicit custom exclusions and compound copywriting TBD clarity cleanly', () => {
+    const res = analyzeProjectRequest(
+      'We need a 6-page portal under $6,500. Do NOT include a forum and do NOT use WordPress. Copywriting TBD.'
+    );
+    const excluded = res.findings
+      .filter((f) => f.status === 'OutOfScope')
+      .map((f) => f.citation?.quote.toLowerCase() ?? '');
+    const unclear = res.findings
+      .filter((f) => f.status === 'Unclear')
+      .map((f) => f.citation?.quote.toLowerCase() ?? '');
+
+    expect(excluded).toContain('forum');
+    expect(excluded).toContain('wordpress');
+    expect(unclear).toContain('copywriting tbd');
+    expect(res.findings.some((f) => f.status === 'Confirmed' && f.citation?.quote === 'under $6,500')).toBe(true);
+  });
 });

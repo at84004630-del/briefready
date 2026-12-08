@@ -325,16 +325,27 @@ export function useBriefWorkspace() {
         .map((f) => f.citation!.quote),
     ];
 
+    const effectiveRespondent =
+      respondentName ??
+      targetBrief.fields.find((f) => f.signedOffBy)?.signedOffBy ??
+      (baseline?.rawRequest === analysis.rawRequest ? baseline.respondentName : undefined);
+    const effectiveSettled =
+      settledCount ??
+      Math.max(
+        analysis.stats.decisionsSettled,
+        baseline?.rawRequest === analysis.rawRequest ? baseline.decisionsSettled : 0
+      );
+
     setBaseline({
       id: `v1-${Date.now()}`,
       lockedAt: new Date().toLocaleString(),
-      respondentName,
+      respondentName: effectiveRespondent,
       domain: analysis.domain,
       rawRequest: analysis.rawRequest,
       brief: targetBrief,
       confirmedStatements: Array.from(new Set(confirmedStatements)),
       excludedStatements: Array.from(new Set(excludedStatements)),
-      decisionsSettled: settledCount ?? analysis.stats.decisionsSettled,
+      decisionsSettled: effectiveSettled,
     });
     showToast('Baseline v1 locked');
   };
