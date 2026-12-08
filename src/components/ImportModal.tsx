@@ -1,0 +1,336 @@
+import React, { useState } from 'react';
+import { Cloud, FileUp, Shield, Sparkles, Webhook, X } from 'lucide-react';
+import type { SourceChannel } from '../engine/types';
+import { parseInboundPayload, redactLocalPii } from '../engine/sanitizer';
+import type { HybridConfig } from '../engine/hybridClient';
+import { useModalDialog } from '../hooks/useModalDialog';
+
+interface ImportModalProps {
+  open: boolean;
+  hybridConfig: HybridConfig;
+  webhookUrl: string;
+  onClose: () => void;
+  onImportText: (
+    cleanedText: string,
+    rawText: string,
+    channel: SourceChannel,
+    sender?: string,
+    subject?: string
+  ) => void;
+  onSaveIntegrations: (hybrid: HybridConfig, webhookUrl: string) => void;
+}
+
+const SAMPLE_SLACK_JSON = JSON.stringify(
+  {
+    user_name: 'jordan_founder',
+    channel_name: 'new-client-leads',
+    text: 'Hey team, can we build a sleek SaaS client portal with Google SSO and Stripe checkout before the trade show next Friday? Budget is tight, maybe under $1,200. Do NOT use WordPress.',
+  },
+  null,
+  2
+);
+
+const SAMPLE_EML = `From: Maya Lin <maya@brightpathclinic.org>
+Subject: Clinic website redesign inquiry
+
+Hi! We need a 5-page marketing website for our dental clinic by April 18, 2026. Pages needed: Home, Services, Our Dentists, Pricing, and Contact. Patients should be able to book appointments via Calendly and submit an insurance inquiry form. Do NOT include a blog. Our office manager will write all copy by March 25. Keep the design clean. Built in React, under $4,500, mobile responsive.
+
+Best regards,
+Maya Lin
+BrightPath Dental | +1-415-555-0148
+
+On Mon, Nov 30, Agency wrote:
+> We specialize in WordPress and Shopify e-commerce retainers!`;
+
+export const ImportModal: React.FC<ImportModalProps> = ({
+  open,
+  hybridConfig,
+  webhookUrl,
+  onClose,
+  onImportText,
+  onSaveIntegrations,
+}) => {
+  const { dialogRef, handlePointerDown, handlePointerUp } = useModalDialog(open, onClose);
+
+  const [modalTab, setModalTab] = useState<'import' | 'advanced'>('import');
+  const [channel, setChannel] = useState<SourceChannel>('email_eml');
+  const [payloadText, setPayloadText] = useState<string>(SAMPLE_EML);
+  const [aiEnabled, setAiEnabled] = useState<boolean>(hybridConfig.enabled);
+  const [proxyUrl, setProxyUrl] = useState<string>(hybridConfig.proxyUrl ?? '');
+  const [apiKey, setApiKey] = useState<string>(hybridConfig.apiKey ?? '');
+  const [model, setModel] = useState<HybridConfig['model']>(hybridConfig.model ?? 'gemini-4-hydrogen');
+  const [outWebhook, setOutWebhook] = useState<string>(webhookUrl);
+
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const text = await file.text();
+    const ext = file.name.toLowerCase();
+    const detectedChannel: SourceChannel = ext.endsWith('.json')
+      ? 'slack_webhook'
+      : ext.endsWith('.vtt')
+        ? 'transcript'
+        : ext.endsWith('.eml')
+          ? 'email_eml'
+          : 'transcript';
+    setChannel(detectedChannel);
+    setPayloadText(text);
+  };
+
+  const previewEnvelope = parseInboundPayload(payloadText, channel);
+  const piiPreview = redactLocalPii(previewEnvelope.cleanedText);
+
+  const handleImportSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    onSaveIntegrations(
+      { enabled: aiEnabled, proxyUrl: proxyUrl.trim(), apiKey: apiKey.trim(), model },
+      outWebhook.trim()
+    );
+    if (modalTab === 'import' && payloadText.trim()) {
+      onImportText(
+        previewEnvelope.cleanedText,
+        payloadText,
+        channel,
+        previewEnvelope.sender,
+        previewEnvelope.subject
+      );
+    }
+    onClose();
+  };
+
+  return (
+    <dialog
+      ref={dialogRef}
+      className="editorial-dialog"
+      aria-labelledby="import-dialog-title"
+      onClose={onClose}
+      onPointerDown={handlePointerDown}
+      onPointerUp={handlePointerUp}
+    >
+      <div className="dialog-head">
+        <div>
+          <h1 id="import-dialog-title" className="dialog-title">
+            {modalTab === 'import' ? 'Import Email, Slack, or Transcript' : 'Optional AI & Webhook Connections'}
+          </h1>
+          <div style={{ fontSize: '0.8rem', color: 'var(--ink-muted)' }}>
+            {modalTab === 'import'
+              ? 'Old reply threads and signatures are removed automatically.'
+              : 'Works 100% offline by default — connect Gemini or a Webhook only if needed.'}
+          </div>
+        </div>
+        <button type="button" className="btn btn-sm btn-ghost" onClick={onClose} aria-label="Close modal">
+          <X size={16} />
+        </button>
+      </div>
+
+      {/* Clean 2-Tab Switcher inside Modal */}
+      <div className="tabs-nav" style={{ paddingTop: '0.3rem', background: 'var(--surface)' }}>
+        <button
+          type="button"
+          className={`tab-btn ${modalTab === 'import' ? 'active' : ''}`}
+          onClick={() => setModalTab('import')}
+        >
+          Import File / Message
+        </button>
+        <button
+          type="button"
+          className={`tab-btn ${modalTab === 'advanced' ? 'active' : ''}`}
+          onClick={() => setModalTab('advanced')}
+        >
+          AI &amp; Webhooks (Optional)
+        </button>
+      </div>
+
+      <form onSubmit={handleImportSubmit} style={{ display: 'contents' }}>
+        <div className="dialog-body">
+          {modalTab === 'import' ? (
+            <div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.65rem' }}>
+                <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
+                  <label htmlFor="inbound-channel-select" style={{ fontSize: '0.79rem', fontWeight: 600 }}>
+                    Format:
+                  </label>
+                  <select
+                    id="inbound-channel-select"
+                    value={channel}
+                    onChange={(e) => setChannel(e.target.value as SourceChannel)}
+                    style={{ border: '1px solid var(--border-strong)', borderRadius: 999, padding: '0.24rem 0.65rem', fontSize: '0.79rem', background: 'var(--surface)' }}
+                  >
+                    <option value="email_eml">Email (.eml)</option>
+                    <option value="slack_webhook">Slack / JSON</option>
+                    <option value="transcript">Call Transcript (.vtt / .txt)</option>
+                  </select>
+
+                  <label htmlFor="inbound-file-upload" className="btn btn-sm" style={{ cursor: 'pointer' }}>
+                    <FileUp size={13} /> Choose File
+                  </label>
+                  <input
+                    id="inbound-file-upload"
+                    type="file"
+                    accept=".eml,.txt,.md,.vtt,.json"
+                    onChange={handleFileChange}
+                    className="visually-hidden"
+                  />
+                </div>
+
+                <div style={{ display: 'flex', gap: '0.35rem' }}>
+                  <button
+                    type="button"
+                    className="text-link-btn"
+                    onClick={() => {
+                      setChannel('email_eml');
+                      setPayloadText(SAMPLE_EML);
+                    }}
+                  >
+                    Sample Email
+                  </button>
+                  <button
+                    type="button"
+                    className="text-link-btn"
+                    onClick={() => {
+                      setChannel('slack_webhook');
+                      setPayloadText(SAMPLE_SLACK_JSON);
+                    }}
+                  >
+                    Sample Slack
+                  </button>
+                </div>
+              </div>
+
+              <label htmlFor="inbound-payload-textarea" className="visually-hidden">
+                Paste email or file contents
+              </label>
+              <textarea
+                id="inbound-payload-textarea"
+                className="request-textarea"
+                style={{ minHeight: 160 }}
+                value={payloadText}
+                onChange={(e) => setPayloadText(e.target.value)}
+              />
+
+              {previewEnvelope.strippedNotes.length > 0 && (
+                <div className="hygiene-note">
+                  <Shield size={13} />
+                  <span>{previewEnvelope.strippedNotes.join(' · ')}</span>
+                </div>
+              )}
+            </div>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+              <div className="doc-block" style={{ paddingTop: 0 }}>
+                <div className="doc-block-head">
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', fontWeight: 700, fontSize: '0.86rem' }}>
+                    <Sparkles size={15} color="var(--cobalt)" />
+                    Hybrid Gemini AI + Quote Check
+                  </span>
+                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.8rem', fontWeight: 700, cursor: 'pointer' }}>
+                    <input
+                      type="checkbox"
+                      checked={aiEnabled}
+                      onChange={(e) => setAiEnabled(e.target.checked)}
+                    />
+                    Enable AI Pass
+                  </label>
+                </div>
+                <p style={{ margin: '0.2rem 0 0.65rem', fontSize: '0.79rem', color: 'var(--ink-secondary)' }}>
+                  Emails, phones, and secrets are masked locally before transit. Every AI result must match a verbatim quote or it is automatically rejected.
+                </p>
+
+                {piiPreview.redactions.length > 0 && (
+                  <div className="hygiene-note" style={{ color: 'var(--amber-text)', marginBottom: '0.6rem' }}>
+                    <Shield size={13} />
+                    <span>
+                      PII shield active: {piiPreview.redactions.map((r) => r.token).join(', ')} will be masked automatically.
+                    </span>
+                  </div>
+                )}
+
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.55rem' }}>
+                  <div>
+                    <label htmlFor="hybrid-model-select" className="doc-label" style={{ display: 'block', marginBottom: '0.2rem' }}>
+                      Model
+                    </label>
+                    <select
+                      id="hybrid-model-select"
+                      value={model}
+                      onChange={(e) => setModel(e.target.value as HybridConfig['model'])}
+                      className="field-input"
+                      style={{ width: '100%' }}
+                    >
+                      <option value="gemini-4-hydrogen">gemini-4-hydrogen (Balanced)</option>
+                      <option value="gemini-4-argon">gemini-4-argon (Complex)</option>
+                      <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (Fast)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label htmlFor="hybrid-proxy-input" className="doc-label" style={{ display: 'block', marginBottom: '0.2rem' }}>
+                      Proxy URL (Optional)
+                    </label>
+                    <input
+                      id="hybrid-proxy-input"
+                      type="url"
+                      placeholder="https://your-proxy/api/analyze"
+                      value={proxyUrl}
+                      onChange={(e) => setProxyUrl(e.target.value)}
+                      className="field-input"
+                      style={{ width: '100%' }}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="hybrid-key-input" className="doc-label" style={{ display: 'block', marginBottom: '0.2rem' }}>
+                      Session API Key (Optional)
+                    </label>
+                    <input
+                      id="hybrid-key-input"
+                      type="password"
+                      placeholder="Memory-only Gemini key"
+                      value={apiKey}
+                      onChange={(e) => setApiKey(e.target.value)}
+                      className="field-input"
+                      style={{ width: '100%' }}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="doc-block">
+                <div className="doc-block-head">
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', fontWeight: 700, fontSize: '0.86rem' }}>
+                    <Webhook size={15} color="var(--emerald)" />
+                    Outbound Webhook (Slack / Zapier / n8n)
+                  </span>
+                </div>
+                <label htmlFor="outbound-webhook-url" className="visually-hidden">
+                  Webhook URL
+                </label>
+                <input
+                  id="outbound-webhook-url"
+                  type="url"
+                  placeholder="https://hooks.slack.com/services/..."
+                  value={outWebhook}
+                  onChange={(e) => setOutWebhook(e.target.value)}
+                  className="field-input"
+                  style={{ width: '100%' }}
+                />
+              </div>
+            </div>
+          )}
+        </div>
+
+        <div className="dialog-foot">
+          <span style={{ fontSize: '0.75rem', color: 'var(--ink-muted)', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>
+            <Cloud size={13} /> Works offline if no external API is configured
+          </span>
+          <div style={{ display: 'flex', gap: '0.5rem' }}>
+            <button type="button" className="btn btn-sm" onClick={onClose}>
+              Cancel
+            </button>
+            <button type="submit" className="btn btn-sm btn-emerald">
+              {modalTab === 'import' ? 'Import Message' : 'Save Settings'}
+            </button>
+          </div>
+        </div>
+      </form>
+    </dialog>
+  );
+};

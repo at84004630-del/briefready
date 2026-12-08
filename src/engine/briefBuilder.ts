@@ -1,0 +1,619 @@
+import type {
+  AuditFinding,
+  BriefField,
+  BriefItem,
+  ChecklistItem,
+  Citation,
+  ClientQuestion,
+  ClientSubmission,
+  DecisionCardQuestion,
+  DecisionDimension,
+  DecisionDimensionKey,
+  DomainPackKey,
+  DraftBrief,
+} from './types';
+import { DECISION_CATALOG, DOMAIN_PACKS } from './lexicon';
+
+const TBC = 'To be confirmed';
+
+function uniqueCitations(findings: AuditFinding[]): Citation[] {
+  const seen = new Set<string>();
+  const list: Citation[] = [];
+  for (const f of findings) {
+    if (f.citation) {
+      const k = `${f.citation.start}:${f.citation.end}`;
+      if (!seen.has(k)) {
+        seen.add(k);
+        list.push(f.citation);
+      }
+    }
+  }
+  return list;
+}
+
+export function evaluateDecisions(
+  findings: AuditFinding[],
+  domain: DomainPackKey = 'website'
+): {
+  decisions: DecisionDimension[];
+  missingFindings: AuditFinding[];
+} {
+  const decisions: DecisionDimension[] = [];
+  const missingFindings: AuditFinding[] = [];
+  const overrides = DOMAIN_PACKS[domain].domainOverrides;
+  let missingIdx = 1;
+
+  for (const dim of DECISION_CATALOG) {
+    const label = overrides[dim.key]?.label ?? dim.label;
+    const defaultQuestion = overrides[dim.key]?.defaultQuestion ?? dim.defaultQuestion;
+    const related = findings.filter((f) => f.decisionKey === dim.key);
+    const confirmed = related.filter((f) => f.status === 'Confirmed');
+    const unclear = related.filter((f) => f.status === 'Unclear');
+
+    const hasConfirmedScope =
+      dim.key === 'scope_pages'
+        ? confirmed.some((c) => /Quantified scope|Named page structure/i.test(c.title))
+        : confirmed.length > 0;
+
+    const hasUnsettledChoice =
+      dim.key === 'tech_hosting' &&
+      unclear.some((u) => /Unsettled platform choice|Explicitly unsettled item/i.test(u.title));
+
+    if (hasConfirmedScope && !hasUnsettledChoice) {
+      const primary = confirmed[0];
+      decisions.push({
+        key: dim.key,
+        label,
+        status: 'Confirmed',
+        summary: primary.title,
+        citation: primary.citation,
+      });
+    } else if (unclear.length > 0) {
+      const primaryUnclear = unclear[0];
+      decisions.push({
+        key: dim.key,
+        label,
+        status: 'Unclear',
+        summary: primaryUnclear.title,
+        citation: primaryUnclear.citation,
+      });
+    } else {
+      decisions.push({
+        key: dim.key,
+        label,
+        status: 'Missing',
+        summary: dim.missingTitle,
+        citation: null,
+      });
+      missingFindings.push({
+        id: `m-${missingIdx++}`,
+        status: 'Missing',
+        category: 'Decision',
+        title: dim.missingTitle,
+        detail: dim.missingDetail,
+        citation: null,
+        decisionKey: dim.key,
+        suggestedQuestion: defaultQuestion,
+        priority: dim.priority,
+        sourceEngine: 'deterministic',
+      });
+    }
+  }
+
+  return { decisions, missingFindings };
+}
+
+export function buildDraftBrief(
+  rawRequest: string,
+  findings: AuditFinding[],
+  decisions: DecisionDimension[]
+): DraftBrief {
+  const confirmed = findings.filter((f) => f.status === 'Confirmed');
+  const excluded = findings.filter((f) => f.status === 'OutOfScope');
+  const byCategory = (cat: AuditFinding['category']) => confirmed.filter((f) => f.category === cat);
+
+  const deliverablesRaw = byCategory('Deliverable');
+  const featuresRaw = byCategory('Feature');
+  const constraintsRaw = byCategory('Constraint');
+  const responsibilitiesRaw = byCategory('Responsibility');
+  const timelineRaw = byCategory('Timeline');
+  const audienceRaw = byCategory('AudienceGoal');
+
+  const stripPrefix = (s: string) =>
+    s.replace(
+      /^(Confirmed feature|Core deliverable artifact|Technical \/ quality standard|Technology preference|Budget constraint|Confirmed ownership|Quantified scope|Named page structure|Brand assets available|Explicitly excluded):\s*/i,
+      ''
+    );
+
+  const toBriefItems = (list: AuditFinding[]): BriefItem[] =>
+    list.map((f, idx) => ({
+      id: `bi-${f.id}-${idx}`,
+      text: stripPrefix(f.title),
+      citation: f.citation,
+      source: 'parsed',
+    }));
+
+  const deliverables = toBriefItems(deliverablesRaw);
+  const features = toBriefItems(featuresRaw);
+  const constraints = toBriefItems(constraintsRaw);
+  const responsibilities = toBriefItems(responsibilitiesRaw);
+  const exclusions = toBriefItems(excluded);
+
+  const coreArtifact = deliverablesRaw.find((d) =>
+    /Core deliverable artifact|Quantified scope/i.test(d.title)
+  );
+  const summaryText =
+    rawRequest.trim().length === 0
+      ? TBC
+      : coreArtifact
+        ? `Confirmed deliverable: ${coreArtifact.citation?.quote ?? coreArtifact.title}. Unresolved scope, style, and timeline details remain marked "${TBC}".`
+        : TBC;
+
+  const techFindings = constraintsRaw.filter((c) => c.decisionKey === 'tech_hosting');
+  const techUnclear = findings.some((f) => f.status === 'Unclear' && f.decisionKey === 'tech_hosting');
+  const techValue =
+    techFindings.length > 0 && !techUnclear
+      ? techFindings.map((t) => t.citation?.quote ?? t.title).join(', ')
+      : TBC;
+
+  const budgetFindings = constraintsRaw.filter((c) => c.decisionKey === 'budget_commercial');
+  const budgetValue =
+    budgetFindings.length > 0
+      ? budgetFindings.map((b) => b.citation?.quote ?? b.title).join('; ')
+      : TBC;
+
+  const designFindings = constraintsRaw.filter((c) => c.decisionKey === 'design_direction');
+  const designValue =
+    designFindings.length > 0
+      ? designFindings.map((d) => d.citation?.quote ?? d.title).join('; ')
+      : TBC;
+
+  const timelineValue =
+    timelineRaw.length > 0
+      ? timelineRaw.map((t) => t.citation?.quote ?? t.title).join('; ')
+      : TBC;
+
+  const audienceValue =
+    audienceRaw.length > 0
+      ? audienceRaw.map((a) => a.citation?.quote ?? a.title).join('; ')
+      : TBC;
+
+  const postLaunchDecision = decisions.find((d) => d.key === 'maintenance_revisions');
+  const postLaunchValue =
+    postLaunchDecision?.status === 'Confirmed' ? postLaunchDecision.summary : TBC;
+
+  const fields: BriefField[] = [
+    {
+      key: 'projectSummary',
+      label: 'Project Overview (Confirmed Only)',
+      value: summaryText,
+      isTbc: summaryText === TBC,
+      citations: coreArtifact?.citation ? [coreArtifact.citation] : [],
+      edited: false,
+    },
+    {
+      key: 'targetAudience',
+      label: 'Target Audience & Primary Goal',
+      value: audienceValue,
+      isTbc: audienceValue === TBC,
+      citations: uniqueCitations(audienceRaw),
+      edited: false,
+    },
+    {
+      key: 'visualDirection',
+      label: 'Visual Direction & Brand Assets',
+      value: designValue,
+      isTbc: designValue === TBC,
+      citations: uniqueCitations(designFindings),
+      edited: false,
+    },
+    {
+      key: 'timeline',
+      label: 'Target Timeline & Dates',
+      value: timelineValue,
+      isTbc: timelineValue === TBC,
+      citations: uniqueCitations(timelineRaw),
+      edited: false,
+    },
+    {
+      key: 'budgetTerms',
+      label: 'Budget & Commercial Terms',
+      value: budgetValue,
+      isTbc: budgetValue === TBC,
+      citations: uniqueCitations(budgetFindings),
+      edited: false,
+    },
+    {
+      key: 'techHosting',
+      label: 'Platform, Tech Stack & Hosting',
+      value: techValue,
+      isTbc: techValue === TBC,
+      citations: techUnclear ? [] : uniqueCitations(techFindings),
+      edited: false,
+    },
+    {
+      key: 'postLaunch',
+      label: 'Approvals & Post-Launch Support',
+      value: postLaunchValue,
+      isTbc: postLaunchValue === TBC,
+      citations: postLaunchDecision?.citation ? [postLaunchDecision.citation] : [],
+      edited: false,
+    },
+  ];
+
+  const title = coreArtifact?.citation
+    ? `Project Brief — ${coreArtifact.citation.quote}`
+    : 'Project Brief (Draft — To be confirmed)';
+
+  return {
+    title,
+    fields,
+    deliverables,
+    features,
+    constraints,
+    responsibilities,
+    exclusions,
+  };
+}
+
+export function buildChecklist(
+  findings: AuditFinding[],
+  decisions: DecisionDimension[]
+): ChecklistItem[] {
+  const items: ChecklistItem[] = [];
+  const confirmed = findings.filter((f) => f.status === 'Confirmed');
+
+  let idx = 1;
+  for (const f of confirmed) {
+    if (f.category === 'Deliverable' || f.category === 'Feature' || f.category === 'Constraint') {
+      items.push({
+        id: `chk-${idx++}`,
+        title: f.title.replace(
+          /^(Confirmed feature|Core deliverable artifact|Technical \/ quality standard|Technology preference|Budget constraint|Quantified scope|Named page structure|Brand assets available):\s*/i,
+          ''
+        ),
+        status: 'Confirmed',
+        category: f.category,
+        citation: f.citation,
+        checked: false,
+        source: 'parsed',
+      });
+    }
+  }
+
+  for (const d of decisions) {
+    if (d.status !== 'Confirmed') {
+      const qualifier = d.citation ? ` (clarify "${d.citation.quote}")` : '';
+      items.push({
+        id: `chk-${idx++}`,
+        title: `Confirm ${d.label.toLowerCase()}${qualifier}`,
+        status: 'To be confirmed',
+        category: 'Discovery Gate',
+        citation: d.citation,
+        checked: false,
+        source: 'parsed',
+      });
+    }
+  }
+
+  return items;
+}
+
+export function buildClientQuestions(
+  findings: AuditFinding[],
+  decisions: DecisionDimension[]
+): ClientQuestion[] {
+  const questions: ClientQuestion[] = [];
+  const coveredKeys = new Set<string>();
+  let idx = 1;
+
+  const priorityLabelMap: Record<'P1' | 'P2' | 'P3', 'Blocker' | 'Clarify' | 'Logistics'> = {
+    P1: 'Blocker',
+    P2: 'Clarify',
+    P3: 'Logistics',
+  };
+
+  // Unclear quoted questions first (most persuasive because they quote the client verbatim)
+  const unclear = findings.filter((f) => f.status === 'Unclear' && f.suggestedQuestion);
+  for (const f of unclear) {
+    if (f.decisionKey && coveredKeys.has(`unclear:${f.decisionKey}`)) continue;
+    if (f.decisionKey) coveredKeys.add(`unclear:${f.decisionKey}`);
+    const p = f.priority ?? 'P2';
+    questions.push({
+      id: `q-${idx++}`,
+      priority: p,
+      priorityLabel: priorityLabelMap[p],
+      topic: f.decisionKey
+        ? decisions.find((d) => d.key === f.decisionKey)?.label ?? f.category
+        : f.category,
+      decisionKey: f.decisionKey,
+      question: f.suggestedQuestion!,
+      reason: f.detail,
+      citation: f.citation,
+      included: true,
+      source: 'parsed',
+    });
+  }
+
+  const missing = findings.filter((f) => f.status === 'Missing' && f.suggestedQuestion);
+  const p3Buffer: AuditFinding[] = [];
+
+  for (const f of missing) {
+    if (f.decisionKey && coveredKeys.has(`unclear:${f.decisionKey}`)) continue;
+    const p = f.priority ?? 'P2';
+    if (p === 'P3') {
+      p3Buffer.push(f);
+      continue;
+    }
+    questions.push({
+      id: `q-${idx++}`,
+      priority: p,
+      priorityLabel: priorityLabelMap[p],
+      topic: f.decisionKey
+        ? decisions.find((d) => d.key === f.decisionKey)?.label ?? f.category
+        : f.category,
+      decisionKey: f.decisionKey,
+      question: f.suggestedQuestion!,
+      reason: f.detail,
+      citation: null,
+      included: true,
+      source: 'parsed',
+    });
+  }
+
+  // Group P3 logistics gaps cleanly instead of silently dropping items
+  if (p3Buffer.length === 1) {
+    const f = p3Buffer[0];
+    questions.push({
+      id: `q-${idx++}`,
+      priority: 'P3',
+      priorityLabel: 'Logistics',
+      topic: f.decisionKey
+        ? decisions.find((d) => d.key === f.decisionKey)?.label ?? f.category
+        : f.category,
+      decisionKey: f.decisionKey,
+      question: f.suggestedQuestion!,
+      reason: f.detail,
+      citation: null,
+      included: true,
+      source: 'parsed',
+    });
+  } else if (p3Buffer.length > 1) {
+    questions.push({
+      id: `q-${idx++}`,
+      priority: 'P3',
+      priorityLabel: 'Logistics',
+      topic: 'Hosting, Approvals & Post-Launch',
+      decisionKey: p3Buffer[0].decisionKey,
+      question:
+        'For launch logistics: do you have a preferred platform/CMS, existing domain/hosting access, a single final approver, and any post-launch maintenance needs?',
+      reason: `Groups ${p3Buffer.length} operational logistics decisions into one quick confirmation.`,
+      citation: null,
+      included: true,
+      source: 'parsed',
+    });
+  }
+
+  const rank = { P1: 1, P2: 2, P3: 3 };
+  questions.sort((a, b) => rank[a.priority] - rank[b.priority]);
+  return questions;
+}
+
+const DECISION_CARD_TEMPLATES: Record<
+  DecisionDimensionKey,
+  {
+    briefFieldKey?: BriefField['key'];
+    inputType: 'chips' | 'date' | 'text';
+    options: DecisionCardQuestion['options'];
+    disclaimer: string;
+  }
+> = {
+  scope_pages: {
+    briefFieldKey: 'projectSummary',
+    inputType: 'chips',
+    options: [
+      { label: 'Single Landing Page (1 page)', value: '1-page landing site (Hero, Benefits, Proof, CTA)', hint: 'Fastest launch path' },
+      { label: 'Standard Business Site (4–5 pages)', value: '5-page website (Home, About, Services, Pricing, Contact)', hint: 'Classic multi-page' },
+      { label: 'Web App / Portal (Auth + Views)', value: 'Interactive web application with custom screens', hint: 'Requires technical spec' },
+    ],
+    disclaimer: 'Final sitemap locked upon confirmation; additional pages quoted separately.',
+  },
+  functionality: {
+    inputType: 'chips',
+    options: [
+      { label: 'Contact / Lead Form', value: 'Contact inquiry form with email notifications' },
+      { label: 'Calendar Booking (Calendly)', value: 'Appointment scheduling integration (Calendly/Cal.com)' },
+      { label: 'User Login + Payments / Dashboard', value: 'Authenticated accounts, checkout, or admin dashboard' },
+    ],
+    disclaimer: 'Only confirmed interactive workflows are included in v1 build scope.',
+  },
+  content_ownership: {
+    inputType: 'chips',
+    options: [
+      { label: 'Client Provides Copy & Photos', value: 'Client provides all final copy, logos, and imagery prior to build' },
+      { label: 'Agency / Builder Writes Copy', value: 'Delivery team drafts copy & sources stock assets (scoped separately)' },
+      { label: 'Hybrid (Client Notes → Polish)', value: 'Client supplies raw bullet notes; builder edits into launch copy' },
+    ],
+    disclaimer: 'Build schedule depends on timely delivery of client-owned assets.',
+  },
+  timeline_dates: {
+    briefFieldKey: 'timeline',
+    inputType: 'date',
+    options: [
+      { label: 'Sprint MVP (2 Weeks)', value: 'Target v1 launch in 2 weeks (MVP scope only)' },
+      { label: 'Standard Build (4–6 Weeks)', value: 'Target launch in 4–6 weeks with design review milestone' },
+      { label: 'Flexible / Milestone-Driven', value: 'Schedule anchored after final asset handoff' },
+    ],
+    disclaimer: 'Target launch date assumes prompt feedback within 48 hours at each review gate.',
+  },
+  audience_goal: {
+    briefFieldKey: 'targetAudience',
+    inputType: 'chips',
+    options: [
+      { label: 'Generate Inbound Leads / Bookings', value: 'Primary goal: capture qualified leads and demo/call bookings' },
+      { label: 'Sell Products Online', value: 'Primary goal: direct online product checkout & order conversion' },
+      { label: 'Internal Team Operations', value: 'Primary goal: internal staff workflow speed & reporting' },
+    ],
+    disclaimer: 'Page hierarchy and CTAs will optimize around this primary conversion goal.',
+  },
+  design_direction: {
+    briefFieldKey: 'visualDirection',
+    inputType: 'chips',
+    options: [
+      { label: 'Clean Editorial / Minimal', value: 'Minimal editorial aesthetic with generous whitespace & clear typography' },
+      { label: 'Bold Modern SaaS', value: 'High-contrast modern product UI with structured feature cards' },
+      { label: 'Follow Existing Brand Book', value: 'Strictly match existing brand guidelines, logo, and palette' },
+    ],
+    disclaimer: 'Style selection sets visual direction; custom 3D illustrations or bespoke photography are out of scope unless specified.',
+  },
+  budget_commercial: {
+    briefFieldKey: 'budgetTerms',
+    inputType: 'chips',
+    options: [
+      { label: 'Starter Scope ($1.5k – $3k)', value: 'Budget tier: $1,500 – $3,000 (focused MVP scope)' },
+      { label: 'Growth Scope ($3k – $7.5k)', value: 'Budget tier: $3,000 – $7,500 (multi-page / light integrations)' },
+      { label: 'Custom Scope ($7.5k+)', value: 'Budget tier: $7,500+ (custom engineering & integrations)' },
+    ],
+    disclaimer: 'Indicative alignment band — formal proposal confirms fixed price and included revision rounds.',
+  },
+  tech_hosting: {
+    briefFieldKey: 'techHosting',
+    inputType: 'chips',
+    options: [
+      { label: 'React / Modern Static (Vercel/Netlify)', value: 'React / TypeScript static build hosted on Vercel or Netlify' },
+      { label: 'Self-Editable CMS (Webflow / WordPress)', value: 'No-code / CMS platform for non-technical team edits' },
+      { label: 'Open to Builder Recommendation', value: 'Builder recommends optimal stack after scope confirmation' },
+    ],
+    disclaimer: 'Client retains ownership of domain registrar and hosting subscription unless stated otherwise.',
+  },
+  maintenance_revisions: {
+    briefFieldKey: 'postLaunch',
+    inputType: 'chips',
+    options: [
+      { label: '2 Revision Rounds + Handoff Only', value: 'Includes 2 structured design/copy revision rounds; clean handoff at launch' },
+      { label: 'Monthly Care Retainer Needed', value: 'Client requests ongoing monthly updates, monitoring, & backups post-launch' },
+      { label: 'Single Stakeholder Sign-Off', value: 'One designated approver signs off at wireframe and pre-launch gates' },
+    ],
+    disclaimer: 'Additional revision cycles beyond confirmed rounds are billed as change requests.',
+  },
+};
+
+export function buildDecisionCardQuestions(
+  decisions: DecisionDimension[],
+  findings: AuditFinding[]
+): DecisionCardQuestion[] {
+  return decisions
+    .filter((d) => d.status !== 'Confirmed')
+    .map((d) => {
+      const tpl = DECISION_CARD_TEMPLATES[d.key];
+      const relatedFinding = findings.find(
+        (f) => f.decisionKey === d.key && (f.status === 'Unclear' || f.status === 'Missing')
+      );
+      return {
+        id: `dc-${d.key}`,
+        decisionKey: d.key,
+        briefFieldKey: tpl.briefFieldKey,
+        topic: d.label,
+        prompt:
+          relatedFinding?.suggestedQuestion ??
+          `Please confirm your preference for ${d.label.toLowerCase()}.`,
+        triggeredByQuote: d.citation?.quote,
+        inputType: tpl.inputType,
+        options: tpl.options,
+        scopeDisclaimer: tpl.disclaimer,
+      };
+    });
+}
+
+export function applyClientSubmission(
+  brief: DraftBrief,
+  checklist: ChecklistItem[],
+  submission: ClientSubmission
+): {
+  updatedBrief: DraftBrief;
+  updatedChecklist: ChecklistItem[];
+  resolvedKeys: DecisionDimensionKey[];
+} {
+  const resolvedKeys: DecisionDimensionKey[] = [];
+  const answerByField = new Map<BriefField['key'], ClientSubmission['answers'][number]>();
+  const answerByDecision = new Map<DecisionDimensionKey, ClientSubmission['answers'][number]>();
+
+  for (const ans of submission.answers) {
+    if (!ans.selectedValue.trim()) continue;
+    resolvedKeys.push(ans.decisionKey);
+    answerByDecision.set(ans.decisionKey, ans);
+    if (ans.briefFieldKey) {
+      answerByField.set(ans.briefFieldKey, ans);
+    }
+  }
+
+  const nextFields = brief.fields.map((field) => {
+    const ans = answerByField.get(field.key);
+    if (!ans) return field;
+    const combined = ans.note?.trim()
+      ? `${ans.selectedValue} — Note: ${ans.note.trim()}`
+      : ans.selectedValue;
+    return {
+      ...field,
+      value:
+        field.key === 'projectSummary' && !field.isTbc
+          ? `${field.value.replace(/\s*Unresolved scope.*$/i, '')} Scope confirmed: ${combined}.`
+          : combined,
+      isTbc: false,
+      edited: true,
+      signedOffBy: submission.respondentName,
+      signedOffAt: submission.submittedAt,
+    };
+  });
+
+  const appendSignedItem = (
+    items: DraftBrief['deliverables'],
+    decisionKey: DecisionDimensionKey,
+    prefix: string
+  ) => {
+    const ans = answerByDecision.get(decisionKey);
+    if (!ans) return items;
+    return [
+      ...items,
+      {
+        id: `bi-client-${prefix}-${Date.now()}`,
+        text: `${ans.selectedValue} (Signed off by ${submission.respondentName})`,
+        citation: null,
+        source: 'client_card' as const,
+      },
+    ];
+  };
+
+  const nextDeliverables = appendSignedItem(brief.deliverables, 'scope_pages', 'scope');
+  const nextFeatures = appendSignedItem(brief.features, 'functionality', 'feat');
+  const nextResponsibilities = appendSignedItem(brief.responsibilities, 'content_ownership', 'owner');
+
+  const nextChecklist = checklist.map((item) => {
+    if (item.status === 'Confirmed') return item;
+    for (const ans of submission.answers) {
+      if (!ans.selectedValue.trim()) continue;
+      if (item.title.toLowerCase().includes(ans.topic.toLowerCase().split('&')[0].trim())) {
+        return {
+          ...item,
+          title: `${ans.topic}: ${ans.selectedValue}`,
+          status: 'Confirmed' as const,
+          checked: true,
+          source: 'client_card' as const,
+        };
+      }
+    }
+    return item;
+  });
+
+  return {
+    updatedBrief: {
+      ...brief,
+      fields: nextFields,
+      deliverables: nextDeliverables,
+      features: nextFeatures,
+      responsibilities: nextResponsibilities,
+    },
+    updatedChecklist: nextChecklist,
+    resolvedKeys,
+  };
+}

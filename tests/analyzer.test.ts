@@ -1,0 +1,141 @@
+import { describe, expect, it } from 'vitest';
+import { analyzeProjectRequest, buildHighlightSpans } from '../src/engine/analyzer';
+import {
+  exportBriefMarkdown,
+  exportChecklistMarkdown,
+  exportQuestionsMessage,
+} from '../src/engine/exporters';
+
+describe('BriefReady deterministic analyzer', () => {
+  it('flags "Build a modern website quickly" without inventing assumptions', () => {
+    const res = analyzeProjectRequest('Build a modern website quickly');
+
+    const confirmed = res.findings.filter((f) => f.status === 'Confirmed');
+    const unclear = res.findings.filter((f) => f.status === 'Unclear');
+    const missing = res.findings.filter((f) => f.status === 'Missing');
+
+    expect(confirmed.some((c) => c.citation?.quote.toLowerCase() === 'website')).toBe(true);
+    expect(unclear.some((u) => u.citation?.quote.toLowerCase() === 'modern')).toBe(true);
+    expect(unclear.some((u) => u.citation?.quote.toLowerCase() === 'quickly')).toBe(true);
+    expect(missing.length).toBeGreaterThanOrEqual(5);
+
+    // Every unresolved field in the brief must say "To be confirmed"
+    const tbcFields = res.brief.fields.filter((f) => f.isTbc);
+    expect(tbcFields.length).toBe(6);
+    for (const f of tbcFields) {
+      expect(f.value).toBe('To be confirmed');
+    }
+
+    // Confirmed deliverables list includes website, while features/constraints remain empty
+    expect(res.brief.deliverables.length).toBe(1);
+    expect(res.brief.features.length).toBe(0);
+
+    // Questions include pages/functionality/timeline/content
+    const allQText = res.questions.map((q) => q.question.toLowerCase()).join(' ');
+    expect(allQText).toContain('modern');
+    expect(allQText).toContain('quickly');
+    expect(allQText).toContain('pages');
+    expect(allQText).toContain('copy');
+  });
+
+  it('extracts explicit deliverables, dates, features, budget, and responsibilities from mixed brief', () => {
+    const input =
+      'Hi! We need a 5-page marketing website for our dental clinic by April 18, 2026. Pages needed: Home, Services, Our Dentists, Pricing, and Contact. Patients should be able to book appointments via Calendly and submit an insurance inquiry form. We already have our logo and brand colors, and our office manager will write all copy by March 25. Keep the design clean and user-friendly. Built in Webflow or React, under $4,500, mobile responsive. Hosting and maintenance details TBD.';
+
+    const res = analyzeProjectRequest(input);
+
+    const confirmedTitles = res.findings
+      .filter((f) => f.status === 'Confirmed')
+      .map((f) => f.title.toLowerCase())
+      .join(' | ');
+
+    expect(confirmedTitles).toContain('5 page');
+    expect(confirmedTitles).toContain('home, services, our dentists, pricing, and contact');
+    expect(confirmedTitles).toContain('calendly');
+    expect(confirmedTitles).toContain('insurance inquiry form');
+    expect(confirmedTitles).toContain('by april 18, 2026');
+    expect(confirmedTitles).toContain('under $4,500');
+    expect(confirmedTitles).toContain('mobile responsive');
+
+    // Unclear should catch "clean", "user-friendly", "Webflow or React", and "Hosting and maintenance details TBD"
+    const unclearQuotes = res.findings
+      .filter((f) => f.status === 'Unclear')
+      .map((f) => f.citation?.quote.toLowerCase() ?? '');
+    expect(unclearQuotes).toContain('clean');
+    expect(unclearQuotes).toContain('user-friendly');
+    expect(unclearQuotes).toContain('webflow or react');
+    expect(unclearQuotes.some((q) => q.includes('tbd'))).toBe(true);
+
+    // Tech field must remain "To be confirmed" because "Webflow or React" is unsettled
+    const techField = res.brief.fields.find((f) => f.key === 'techHosting');
+    expect(techField?.isTbc).toBe(true);
+    expect(techField?.value).toBe('To be confirmed');
+
+    // Timeline and budget should be confirmed
+    const timelineField = res.brief.fields.find((f) => f.key === 'timeline');
+    expect(timelineField?.isTbc).toBe(false);
+    expect(timelineField?.value).toContain('by April 18, 2026');
+
+    const budgetField = res.brief.fields.find((f) => f.key === 'budgetTerms');
+    expect(budgetField?.isTbc).toBe(false);
+    expect(budgetField?.value).toContain('under $4,500');
+  });
+
+  it('produces exact verbatim character offsets for highlight spans', () => {
+    const input = 'Build a modern website quickly';
+    const res = analyzeProjectRequest(input);
+    const spans = buildHighlightSpans(res);
+
+    expect(spans.length).toBeGreaterThanOrEqual(3);
+    for (const span of spans) {
+      const sliced = input.slice(span.start, span.end);
+      expect(sliced.length).toBeGreaterThan(0);
+    }
+    expect(spans.some((s) => input.slice(s.start, s.end) === 'modern' && s.status === 'Unclear')).toBe(true);
+    expect(spans.some((s) => input.slice(s.start, s.end) === 'quickly' && s.status === 'Unclear')).toBe(true);
+    expect(spans.some((s) => input.slice(s.start, s.end) === 'website' && s.status === 'Confirmed')).toBe(true);
+  });
+
+  it('exports clean markdown brief, checklist, and client email', () => {
+    const res = analyzeProjectRequest('Build a modern website quickly');
+    const briefMd = exportBriefMarkdown(res.brief, res.rawRequest);
+    const checklistMd = exportChecklistMarkdown(res.checklist);
+    const email = exportQuestionsMessage(res.questions, 'email');
+
+    expect(briefMd).toContain('Build a modern website quickly');
+    expect(briefMd).toContain('To be confirmed');
+    expect(checklistMd).toContain('**[Confirmed]**');
+    expect(checklistMd).toContain('**[To be confirmed]**');
+    expect(email).toContain('Thanks for sending over your project request.');
+    expect(email).toContain('1.');
+  });
+
+  it('handles software ops dashboard request and empty input gracefully', () => {
+    const emptyRes = analyzeProjectRequest('   ');
+    expect(emptyRes.findings.length).toBe(0);
+    expect(emptyRes.stats.readinessPct).toBe(0);
+
+    const opsRes = analyzeProjectRequest(
+      'Create a simple internal dashboard for our ops team to track weekly shipments and export CSV reports. Login with Google SSO. Needs to be ready ASAP. Budget is tight.'
+    );
+    const confirmed = opsRes.findings.filter((f) => f.status === 'Confirmed').map((f) => f.title.toLowerCase()).join(' ');
+    const unclear = opsRes.findings.filter((f) => f.status === 'Unclear').map((f) => f.citation?.quote.toLowerCase());
+
+    expect(confirmed).toContain('internal dashboard');
+    expect(confirmed).toContain('ops team');
+    expect(confirmed).toContain('csv');
+    expect(confirmed).toContain('google sso');
+    expect(unclear).toContain('simple');
+    expect(unclear).toContain('asap');
+    expect(unclear).toContain('budget is tight');
+  });
+
+  it('scores well-defined landing page higher on decision readiness', () => {
+    const wellRes = analyzeProjectRequest(
+      'Build a 1-page landing page for B2B SaaS founders to book product demos via Calendly and capture email leads with a contact form. Built in React and Tailwind CSS, hosted on Vercel. We will provide all copy, logo, and brand guidelines by May 1. Target launch date is May 22, 2026. Fixed budget of $3,000. Must be mobile-responsive and WCAG AA accessible.'
+    );
+    expect(wellRes.stats.decisionsSettled).toBeGreaterThanOrEqual(6);
+    expect(wellRes.stats.readinessPct).toBeGreaterThanOrEqual(65);
+    expect(wellRes.findings.filter((f) => f.status === 'Unclear').length).toBe(0);
+  });
+});

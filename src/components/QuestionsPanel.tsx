@@ -1,0 +1,253 @@
+import React, { useState } from 'react';
+import { Check, Copy, ExternalLink, Mail, Plus, Quote, Send, Trash2 } from 'lucide-react';
+import type { Citation, ClientQuestion } from '../engine/types';
+import { exportMailtoUri, exportQuestionsMessage } from '../engine/exporters';
+
+interface QuestionsPanelProps {
+  questions: ClientQuestion[];
+  briefTitle: string;
+  openDecisionCount: number;
+  onChange: (updated: ClientQuestion[]) => void;
+  onCiteClick: (citation: Citation) => void;
+  onCopy: (text: string, label: string) => void;
+  onOpenDecisionCard: () => void;
+}
+
+export const QuestionsPanel: React.FC<QuestionsPanelProps> = ({
+  questions,
+  briefTitle,
+  openDecisionCount,
+  onChange,
+  onCiteClick,
+  onCopy,
+  onOpenDecisionCard,
+}) => {
+  const [newTopic, setNewTopic] = useState('');
+  const [newQuestion, setNewQuestion] = useState('');
+  const [copiedMode, setCopiedMode] = useState<'email' | 'list' | null>(null);
+
+  if (questions.length === 0) {
+    return (
+      <div style={{ color: 'var(--ink-muted)', textAlign: 'center', padding: '2.5rem 1rem' }}>
+        Paste or import a client request to generate ready-to-send clarification questions.
+      </div>
+    );
+  }
+
+  const includedCount = questions.filter((q) => q.included).length;
+
+  const updateQuestion = (id: string, patch: Partial<ClientQuestion>) => {
+    onChange(questions.map((q) => (q.id === id ? { ...q, ...patch } : q)));
+  };
+
+  const removeQuestion = (id: string) => {
+    onChange(questions.filter((q) => q.id !== id));
+  };
+
+  const addQuestion = () => {
+    const qText = newQuestion.trim();
+    if (!qText) return;
+    const item: ClientQuestion = {
+      id: `q-manual-${Date.now()}`,
+      priority: 'P1',
+      priorityLabel: 'Blocker',
+      topic: newTopic.trim() || 'Custom Question',
+      question: qText,
+      reason: 'Added manually.',
+      citation: null,
+      included: true,
+      source: 'manual',
+    };
+    onChange([item, ...questions]);
+    setNewTopic('');
+    setNewQuestion('');
+  };
+
+  const copyMode = (mode: 'email' | 'list') => {
+    const text = exportQuestionsMessage(questions, mode);
+    onCopy(text, mode === 'email' ? 'Client Email' : 'Questions List');
+    setCopiedMode(mode);
+    setTimeout(() => setCopiedMode(null), 1600);
+  };
+
+  const emailPreview = exportQuestionsMessage(questions, 'email');
+
+  return (
+    <div>
+      {/* Calm 1-Tap Client Card Option */}
+      <div
+        className="verdict-callout is-cobalt"
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: '0.65rem',
+        }}
+      >
+        <div>
+          <div style={{ fontWeight: 700, fontSize: '0.88rem', color: 'var(--ink)' }}>
+            Prefer quick taps over email ping-pong?
+          </div>
+          <div style={{ fontSize: '0.78rem', color: 'var(--ink-secondary)' }}>
+            {openDecisionCount > 0
+              ? `Send a 60-second visual form (${openDecisionCount} items) so your client can confirm answers in a few clicks.`
+              : 'All 9 key decisions are settled!'}
+          </div>
+        </div>
+        <button
+          type="button"
+          className="btn btn-sm btn-cobalt"
+          onClick={onOpenDecisionCard}
+        >
+          <Send size={12} /> Open Client Card
+        </button>
+      </div>
+
+      <div className="filter-row">
+        <span style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--ink-secondary)' }}>
+          {includedCount} of {questions.length} selected
+        </span>
+        <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
+          <a
+            href={exportMailtoUri(questions, briefTitle)}
+            className="btn btn-sm"
+            style={{ textDecoration: 'none' }}
+          >
+            <ExternalLink size={12} /> Email App
+          </a>
+          <button type="button" className="btn btn-sm" onClick={() => copyMode('list')}>
+            {copiedMode === 'list' ? <Check size={12} /> : <Copy size={12} />}
+            {copiedMode === 'list' ? 'Copied!' : 'Copy List'}
+          </button>
+          <button type="button" className="btn btn-sm btn-primary" onClick={() => copyMode('email')}>
+            {copiedMode === 'email' ? <Check size={12} /> : <Mail size={12} />}
+            {copiedMode === 'email' ? 'Copied Email!' : 'Copy Client Email'}
+          </button>
+        </div>
+      </div>
+
+      {questions.map((q) => (
+        <div key={q.id} className={`q-row ${q.included ? '' : 'excluded'}`}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+              <input
+                type="checkbox"
+                checked={q.included}
+                onChange={(e) => updateQuestion(q.id, { included: e.target.checked })}
+                aria-label={`Include question about ${q.topic}`}
+                style={{ width: 15, height: 15, accentColor: 'var(--emerald)', cursor: 'pointer' }}
+              />
+              <select
+                value={q.priority}
+                onChange={(e) => {
+                  const p = e.target.value as 'P1' | 'P2' | 'P3';
+                  const lbl = p === 'P1' ? 'Blocker' : p === 'P2' ? 'Clarify' : 'Logistics';
+                  updateQuestion(q.id, { priority: p, priorityLabel: lbl });
+                }}
+                style={{
+                  border: 'none',
+                  borderRadius: '999px',
+                  padding: '0.14rem 0.52rem',
+                  fontSize: '0.72rem',
+                  fontWeight: 700,
+                  background:
+                    q.priority === 'P1'
+                      ? 'var(--rose-bg)'
+                      : q.priority === 'P2'
+                        ? 'var(--amber-bg)'
+                        : 'var(--slate-bg)',
+                  color:
+                    q.priority === 'P1'
+                      ? 'var(--rose-text)'
+                      : q.priority === 'P2'
+                        ? 'var(--amber-text)'
+                        : 'var(--slate-text)',
+                }}
+                aria-label={`Priority for ${q.topic}`}
+              >
+                <option value="P1">Must Ask</option>
+                <option value="P2">Clarify</option>
+                <option value="P3">Logistics</option>
+              </select>
+              <span style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--ink)' }}>
+                {q.topic}
+              </span>
+            </div>
+
+            <button
+              type="button"
+              className="text-link-btn"
+              onClick={() => removeQuestion(q.id)}
+              aria-label={`Remove ${q.topic} question`}
+            >
+              <Trash2 size={13} />
+            </button>
+          </div>
+
+          <textarea
+            className="q-textarea"
+            value={q.question}
+            onChange={(e) => updateQuestion(q.id, { question: e.target.value })}
+            aria-label={`Question for ${q.topic}`}
+          />
+
+          <div
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '0.4rem',
+              marginTop: '0.28rem',
+            }}
+          >
+            <span style={{ fontSize: '0.74rem', color: 'var(--ink-muted)' }}>{q.reason}</span>
+            {q.citation && (
+              <button
+                type="button"
+                className="quote-link"
+                style={{ marginTop: 0 }}
+                onClick={() => onCiteClick(q.citation!)}
+              >
+                <Quote size={10} /> &ldquo;{q.citation.quote}&rdquo;
+              </button>
+            )}
+          </div>
+        </div>
+      ))}
+
+      <div className="add-row" style={{ flexWrap: 'wrap' }}>
+        <input
+          type="text"
+          placeholder="Topic (e.g., Hosting)"
+          value={newTopic}
+          onChange={(e) => setNewTopic(e.target.value)}
+          style={{ maxWidth: 160 }}
+        />
+        <input
+          type="text"
+          placeholder="Add another question..."
+          value={newQuestion}
+          onChange={(e) => setNewQuestion(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              addQuestion();
+            }
+          }}
+        />
+        <button type="button" className="btn btn-sm" onClick={addQuestion}>
+          <Plus size={13} /> Add
+        </button>
+      </div>
+
+      <div className="preview-box">
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+          <span className="doc-label">Ready-to-Send Email Preview</span>
+        </div>
+        <pre className="preview-pre">{emailPreview}</pre>
+      </div>
+    </div>
+  );
+};

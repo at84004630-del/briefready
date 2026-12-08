@@ -1,0 +1,24 @@
+# Dependencies
+node_modules/
+
+# Build output and TypeScript incremental cache
+dist/
+tsconfig.tsbuildinfo
+
+# Logs and local caches
+*.log
+.vite/
+coverage/
+__pycache__/
+*.py[cod]
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+
+# OS / Editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
