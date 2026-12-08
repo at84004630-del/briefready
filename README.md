@@ -65,6 +65,8 @@ npm run build
 
 ## Project Documentation (CodeAstra India 2026)
 
+- **Live Demo:** https://briefready-opal.vercel.app/
+- [Pitch Deck (12-Slide PDF)](docs/BriefReady_CodeAstra2026_Pitch_Deck.pdf) · [Speaker Outline](docs/BriefReady_CodeAstra2026_Pitch_Deck.md)
 - [Submission Plan (Markdown)](docs/BriefReady_Round1_Submission_Plan.md)
 - [Submission Plan (PDF)](docs/BriefReady_Round1_Submission_Plan.pdf)
 
