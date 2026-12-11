@@ -105,7 +105,7 @@ export const ScopeCreepPanel: React.FC<ScopeCreepPanelProps> = ({
         <p style={{ margin: '0 auto 1rem', maxWidth: '48ch', fontSize: '0.84rem', color: 'var(--ink-secondary)' }}>
           {hasRequest
             ? 'Once your brief is confirmed (or signed off via the 60s Decision Card), lock Baseline v1. Any future client Slack/email message will be diffed against v1 to separate minor clarifications from billable Change Orders.'
-            : 'Paste or choose a client request in Scope Request first so there is a v1 brief to protect.'}
+            : 'Paste or choose a client request in "1. Check a Request" first so there is a v1 brief to protect.'}
         </p>
         {hasRequest ? (
           <button type="button" className="btn btn-emerald" onClick={onLockBaseline}>
@@ -114,7 +114,7 @@ export const ScopeCreepPanel: React.FC<ScopeCreepPanelProps> = ({
         ) : (
           onBackToScope && (
             <button type="button" className="btn btn-cobalt" onClick={onBackToScope}>
-              Start a Request First →
+              1. Check a Request First →
             </button>
           )
         )}

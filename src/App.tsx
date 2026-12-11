@@ -1,9 +1,11 @@
 import { useState, type DragEvent } from 'react';
 import {
+  ArrowRight,
   CheckSquare,
   Eraser,
   FileCheck2,
   Lock,
+  Play,
   Send,
   Settings2,
   ShieldCheck,
@@ -40,6 +42,7 @@ const SHORT_SAMPLE_LABELS: Record<string, string> = {
 export function App() {
   const ws = useBriefWorkspace();
   const [isDragOver, setIsDragOver] = useState(false);
+  const [draftInput, setDraftInput] = useState('');
 
   const hasRequest = ws.rawRequest.trim().length > 0;
   const activeSampleId = SAMPLE_REQUESTS.find((s) => s.text === ws.rawRequest)?.id ?? null;
@@ -111,7 +114,7 @@ export function App() {
               className={`mode-btn ${ws.appMode === 'scope' ? 'active' : ''}`}
               onClick={() => ws.setAppMode('scope')}
             >
-              Scope Request
+              1. Check a Request
             </button>
             <button
               type="button"
@@ -119,7 +122,7 @@ export function App() {
               onClick={() => ws.setAppMode('followup')}
             >
               {ws.baseline && <Lock size={12} />}
-              Scope Guard
+              2. Catch Scope Creep
             </button>
           </div>
 
@@ -151,14 +154,38 @@ export function App() {
 
       {ws.appMode === 'scope' ? (
         !hasRequest ? (
-          /* Stage 1: Calm Entry Spotlight (First Visit / Cleared Canvas) */
+          /* Stage 1: Guided Entry Spotlight (How It Works + Non-Jumping Paste Box + Explicit CTAs) */
           <main id="main-content" className="spotlight-stage" tabIndex={-1}>
             <h1 className="hero-headline">
               Stop guessing what your client <em>meant.</em>
             </h1>
-            <p className="hero-subline" style={{ maxWidth: '52ch', marginTop: '0.45rem' }}>
-              Paste a messy client email, Slack note, or call transcript. BriefReady highlights scope risks verbatim and builds your brief + follow-up questions in seconds.
+            <p className="hero-subline" style={{ maxWidth: '54ch', marginTop: '0.45rem' }}>
+              Turn vague client emails or Slack messages into a locked project brief—and spot missing decisions before you quote.
             </p>
+
+            <div className="how-steps" aria-label="How BriefReady works">
+              <div className="how-step">
+                <span className="how-step-num">1</span>
+                <div>
+                  <div className="how-step-title">Paste messy ask</div>
+                  <div className="how-step-sub">Email, Slack note, or transcript</div>
+                </div>
+              </div>
+              <div className="how-step">
+                <span className="how-step-num">2</span>
+                <div>
+                  <div className="how-step-title">Spot hidden traps</div>
+                  <div className="how-step-sub">Flags vague words &amp; missing dates</div>
+                </div>
+              </div>
+              <div className="how-step">
+                <span className="how-step-num">3</span>
+                <div>
+                  <div className="how-step-title">Lock &amp; send brief</div>
+                  <div className="how-step-sub">60s client sign-off + Gmail/WhatsApp</div>
+                </div>
+              </div>
+            </div>
 
             <div
               className={`spotlight-card ${isDragOver ? 'is-drag-over' : ''}`}
@@ -166,34 +193,59 @@ export function App() {
               onDragLeave={handleDragLeave}
               onDrop={handleDrop}
             >
-              <label htmlFor="raw-request-input" className="visually-hidden">
-                Client project request
+              <label htmlFor="raw-request-input" className="doc-label" style={{ display: 'block', marginBottom: '0.4rem' }}>
+                Paste your client’s message below
               </label>
               <textarea
                 id="raw-request-input"
                 className="spotlight-textarea"
-                value={ws.rawRequest}
-                onChange={(e) => ws.setRawRequest(e.target.value)}
-                placeholder="Paste a client request here (e.g., 'Build a modern website quickly') — or drop an .eml, .vtt, .json, or .txt file..."
+                value={draftInput}
+                onChange={(e) => setDraftInput(e.target.value)}
+                placeholder="Paste any client request here (e.g. 'Hi, we need a 5-page clinic site by April 18 under $4,500, no blog...') — or drop a .eml, .vtt, or .txt file..."
               />
-              <div className="input-footer" style={{ marginTop: '0.65rem' }}>
-                <button
-                  type="button"
-                  className="text-link-btn"
-                  style={{ color: 'var(--emerald)' }}
-                  onClick={() => ws.openModalTab('import')}
-                >
-                  <Upload size={13} /> Import Email / Slack / File
-                </button>
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.28rem' }}>
-                  <ShieldCheck size={12} color="var(--emerald)" /> 100% private in browser
-                </span>
+
+              <div className="spotlight-cta-row">
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="text-link-btn"
+                    style={{ color: 'var(--emerald)' }}
+                    onClick={() => ws.openModalTab('import')}
+                  >
+                    <Upload size={13} /> Import File / Email
+                  </button>
+                  <span style={{ fontSize: '0.74rem', color: 'var(--ink-muted)', display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
+                    <ShieldCheck size={12} color="var(--emerald)" /> Private in browser
+                  </span>
+                </div>
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => ws.handleSelectSample('clinic-mixed')}
+                  >
+                    <Play size={12} /> See Live Example
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-emerald"
+                    disabled={!draftInput.trim()}
+                    onClick={() => {
+                      if (draftInput.trim()) {
+                        ws.setRawRequest(draftInput);
+                      }
+                    }}
+                  >
+                    Check Request <ArrowRight size={13} />
+                  </button>
+                </div>
               </div>
             </div>
 
             <div className="spotlight-samples">
-              <span className="sample-label">Try an example:</span>
-              {SAMPLE_REQUESTS.map((s) => (
+              <span className="sample-label">Or load another sample:</span>
+              {SAMPLE_REQUESTS.filter((s) => s.id !== 'clinic-mixed').map((s) => (
                 <button
                   key={s.id}
                   type="button"
@@ -259,7 +311,10 @@ export function App() {
                     <button
                       type="button"
                       className="text-link-btn"
-                      onClick={ws.handleClearRequest}
+                      onClick={() => {
+                        setDraftInput('');
+                        ws.handleClearRequest();
+                      }}
                     >
                       <Eraser size={12} /> Clear
                     </button>
