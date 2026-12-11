@@ -335,9 +335,12 @@ export function App() {
                     brief={ws.editedBrief}
                     rawRequest={ws.analysis.rawRequest}
                     isBaselineLocked={Boolean(ws.baseline)}
+                    baseline={ws.baseline}
+                    sourceMeta={ws.sourceMeta}
                     onChange={ws.setEditedBrief}
                     onCiteClick={ws.handleCiteClick}
                     onCopy={ws.handleCopy}
+                    onNotify={ws.showToast}
                     onDownload={ws.handleDownloadMarkdown}
                     onReset={ws.handleResetEdits}
                     onLockBaseline={() => ws.handleLockBaseline()}
@@ -358,9 +361,11 @@ export function App() {
                     questions={ws.editedQuestions}
                     briefTitle={ws.editedBrief.title}
                     openDecisionCount={ws.cardQuestions.length}
+                    sourceMeta={ws.sourceMeta}
                     onChange={ws.setEditedQuestions}
                     onCiteClick={ws.handleCiteClick}
                     onCopy={ws.handleCopy}
+                    onNotify={ws.showToast}
                     onOpenDecisionCard={() => ws.setDecisionCardOpen(true)}
                   />
                 )}
@@ -382,8 +387,11 @@ export function App() {
             <div className="sheet-body">
               <ScopeCreepPanel
                 baseline={ws.baseline}
+                briefTitle={ws.editedBrief.title}
+                sourceMeta={ws.sourceMeta}
                 onLockBaseline={() => ws.handleLockBaseline()}
                 onCopy={ws.handleCopy}
+                onNotify={ws.showToast}
               />
             </div>
           </div>

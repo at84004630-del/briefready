@@ -1,15 +1,18 @@
 import React, { useState } from 'react';
-import { Check, ChevronDown, ChevronUp, Copy, ExternalLink, Mail, Plus, Quote, Send, Trash2 } from 'lucide-react';
+import { Check, ChevronDown, ChevronUp, Copy, Mail, Plus, Quote, Send, Trash2 } from 'lucide-react';
 import type { Citation, ClientQuestion } from '../engine/types';
-import { exportMailtoUri, exportQuestionsMessage } from '../engine/exporters';
+import { buildQuestionsBundle, exportQuestionsMessage } from '../engine/exporters';
+import { ChannelSendMenu } from './ChannelSendMenu';
 
 interface QuestionsPanelProps {
   questions: ClientQuestion[];
   briefTitle: string;
   openDecisionCount: number;
+  sourceMeta?: { sender?: string; subject?: string };
   onChange: (updated: ClientQuestion[]) => void;
   onCiteClick: (citation: Citation) => void;
   onCopy: (text: string, label: string) => void;
+  onNotify?: (msg: string) => void;
   onOpenDecisionCard: () => void;
 }
 
@@ -17,9 +20,11 @@ export const QuestionsPanel: React.FC<QuestionsPanelProps> = ({
   questions,
   briefTitle,
   openDecisionCount,
+  sourceMeta,
   onChange,
   onCiteClick,
   onCopy,
+  onNotify,
   onOpenDecisionCard,
 }) => {
   const [newTopic, setNewTopic] = useState('');
@@ -126,13 +131,6 @@ export const QuestionsPanel: React.FC<QuestionsPanelProps> = ({
           </button>
         </div>
         <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
-          <a
-            href={exportMailtoUri(questions, briefTitle)}
-            className="btn btn-sm"
-            style={{ textDecoration: 'none' }}
-          >
-            <ExternalLink size={12} /> Email App
-          </a>
           <button type="button" className="btn btn-sm" onClick={() => copyMode('list')}>
             {copiedMode === 'list' ? <Check size={12} /> : <Copy size={12} />}
             {copiedMode === 'list' ? 'Copied!' : 'Copy List'}
@@ -141,6 +139,13 @@ export const QuestionsPanel: React.FC<QuestionsPanelProps> = ({
             {copiedMode === 'email' ? <Check size={12} /> : <Mail size={12} />}
             {copiedMode === 'email' ? 'Copied Email!' : 'Copy Client Email'}
           </button>
+          <ChannelSendMenu
+            label="Send Via"
+            buttonClassName="btn btn-sm btn-emerald"
+            bundle={buildQuestionsBundle(questions, briefTitle, sourceMeta)}
+            disabled={includedCount === 0}
+            onNotify={(msg) => onNotify?.(msg)}
+          />
         </div>
       </div>
 

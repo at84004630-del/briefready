@@ -560,6 +560,7 @@ export function useBriefWorkspace() {
     activeSpanId,
     highlightedFindingIds,
     toastMsg,
+    showToast,
     importModalOpen,
     setImportModalOpen,
     decisionCardOpen,

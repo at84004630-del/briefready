@@ -8,7 +8,9 @@ import {
   ShieldAlert,
 } from 'lucide-react';
 import type { BaselineSnapshot, ScopeDiffItem, ScopeDiffResult } from '../engine/types';
+import { buildReplyBundle } from '../engine/exporters';
 import { diffAgainstBaseline } from '../engine/riskAndDiff';
+import { ChannelSendMenu } from './ChannelSendMenu';
 
 function renderHighlightedFollowUp(text: string, items: ScopeDiffItem[]): React.ReactNode {
   if (!text.trim() || items.length === 0) return text;
@@ -64,14 +66,20 @@ function renderHighlightedFollowUp(text: string, items: ScopeDiffItem[]): React.
 
 interface ScopeCreepPanelProps {
   baseline: BaselineSnapshot | null;
+  briefTitle?: string;
+  sourceMeta?: { sender?: string; subject?: string };
   onLockBaseline: () => void;
   onCopy: (text: string, label: string) => void;
+  onNotify?: (msg: string) => void;
 }
 
 export const ScopeCreepPanel: React.FC<ScopeCreepPanelProps> = ({
   baseline,
+  briefTitle,
+  sourceMeta,
   onLockBaseline,
   onCopy,
+  onNotify,
 }) => {
   const [followUpMsg, setFollowUpMsg] = useState(
     'Hey! Quick addition before Friday: please add a phone number field to the contact form. Also can we add Apple Pay and build the blog in WordPress?'
@@ -231,10 +239,22 @@ export const ScopeCreepPanel: React.FC<ScopeCreepPanelProps> = ({
           <div className="preview-box">
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem' }}>
               <span className="doc-label">Drafted Change-Order / Boundary Response</span>
-              <button type="button" className="btn btn-sm btn-primary" onClick={handleCopyReply}>
-                {copiedReply ? <Check size={13} /> : <Copy size={13} />}
-                {copiedReply ? 'Copied!' : 'Copy Response'}
-              </button>
+              <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
+                <button type="button" className="btn btn-sm btn-primary" onClick={handleCopyReply}>
+                  {copiedReply ? <Check size={13} /> : <Copy size={13} />}
+                  {copiedReply ? 'Copied!' : 'Copy Response'}
+                </button>
+                <ChannelSendMenu
+                  label="Send Reply"
+                  buttonClassName="btn btn-sm btn-emerald"
+                  bundle={buildReplyBundle(
+                    diffResult.suggestedReply,
+                    briefTitle ?? baseline.brief.title,
+                    sourceMeta
+                  )}
+                  onNotify={(msg) => onNotify?.(msg)}
+                />
+              </div>
             </div>
             <pre className="preview-pre">{diffResult.suggestedReply}</pre>
           </div>

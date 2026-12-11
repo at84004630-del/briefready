@@ -1,15 +1,19 @@
 import React, { useState } from 'react';
 import { Check, Copy, Download, Lock, Plus, RotateCcw, ShieldCheck, Trash2 } from 'lucide-react';
-import type { BriefField, BriefItem, Citation, DraftBrief } from '../engine/types';
-import { exportBriefMarkdown } from '../engine/exporters';
+import type { BaselineSnapshot, BriefField, BriefItem, Citation, DraftBrief } from '../engine/types';
+import { buildFinalizedBriefBundle, exportBriefMarkdown } from '../engine/exporters';
+import { ChannelSendMenu } from './ChannelSendMenu';
 
 interface BriefEditorProps {
   brief: DraftBrief;
   rawRequest: string;
   isBaselineLocked: boolean;
+  baseline?: BaselineSnapshot | null;
+  sourceMeta?: { sender?: string; subject?: string };
   onChange: (updated: DraftBrief) => void;
   onCiteClick: (citation: Citation) => void;
   onCopy: (text: string, label: string) => void;
+  onNotify?: (msg: string) => void;
   onDownload: () => void;
   onReset: () => void;
   onLockBaseline: () => void;
@@ -54,9 +58,12 @@ export const BriefEditor: React.FC<BriefEditorProps> = ({
   brief,
   rawRequest,
   isBaselineLocked,
+  baseline = null,
+  sourceMeta,
   onChange,
   onCiteClick,
   onCopy,
+  onNotify,
   onDownload,
   onReset,
   onLockBaseline,
@@ -182,6 +189,13 @@ export const BriefEditor: React.FC<BriefEditorProps> = ({
             {copiedKey === 'md' ? <Check size={12} /> : <Copy size={12} />}
             {copiedKey === 'md' ? 'Copied!' : 'Copy Brief'}
           </button>
+          <ChannelSendMenu
+            label="Send Brief"
+            buttonClassName="btn btn-sm btn-emerald"
+            bundle={buildFinalizedBriefBundle(brief, baseline, sourceMeta)}
+            openTbcCount={tbcCount + draftCount}
+            onNotify={(msg) => onNotify?.(msg)}
+          />
         </div>
       </div>
 
