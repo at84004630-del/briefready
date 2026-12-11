@@ -12,7 +12,7 @@ import {
 } from '../engine/exporters';
 import { analyzeWithHybridCascade, type HybridConfig } from '../engine/hybridClient';
 import { SAMPLE_REQUESTS } from '../engine/samples';
-import { parseInboundPayload } from '../engine/sanitizer';
+import { parseInboundPayload, readTextUpload } from '../engine/sanitizer';
 import type {
   AnalysisResult,
   BaselineSnapshot,
@@ -384,15 +384,13 @@ export function useBriefWorkspace() {
   };
 
   const handleDropFile = async (file: File, channelLabels: Record<SourceChannel, string>) => {
-    const text = await file.text();
-    const ext = file.name.toLowerCase();
-    const ch: SourceChannel = ext.endsWith('.json')
-      ? 'slack_webhook'
-      : ext.endsWith('.eml')
-        ? 'email_eml'
-        : 'transcript';
-    const env = parseInboundPayload(text, ch, file.name);
-    handleImportInbound(env.cleanedText, text, ch, env.sender, env.subject, channelLabels[ch]);
+    const result = await readTextUpload(file);
+    if (!result.ok) {
+      showToast(result.error);
+      return;
+    }
+    const env = parseInboundPayload(result.text, result.channel, file.name);
+    handleImportInbound(env.cleanedText, result.text, result.channel, env.sender, env.subject, channelLabels[result.channel]);
   };
 
   const handleLockBaseline = (
@@ -512,13 +510,23 @@ export function useBriefWorkspace() {
     subject?: string,
     channelLabel?: string
   ) => {
+    const trimmed = cleaned.trim();
+    if (!trimmed) {
+      showToast('No readable request text found in that message or file');
+      return;
+    }
     setBuilderResolutions({});
+    setEditedBrief(EMPTY_BRIEF);
+    setEditedChecklist([]);
+    setEditedQuestions([]);
     setSourceChannel(channel);
     setSourceMeta({ sender, subject });
     setDomainOverride(undefined);
-    setRawRequest(cleaned);
+    setRawRequest(trimmed);
     setAppMode('scope');
-    showToast(`Imported clean message (${channelLabel ?? channel})`);
+    setActiveTab('audit');
+    const words = trimmed.split(/\s+/).length;
+    showToast(`Imported clean ${channelLabel ?? channel} (${words} words)`);
   };
 
   const handleCopyFullPackage = () => {

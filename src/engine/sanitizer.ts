@@ -7,49 +7,206 @@ export interface ThreadStripResult {
   strippedNotes: string[];
 }
 
-/**
- * Strips quoted email reply chains, forwarded dividers, and trailing email signatures
- * so an agency footer or old conversation never leaks into client requirements.
- */
-export function stripThreadsAndSignatures(raw: string): ThreadStripResult {
-  const normalized = raw.replace(/\r\n/g, '\n');
+const MAIL_HEADER_RE =
+  /^(From|Sent|To|Cc|Bcc|Reply-To|Date|Subject|Delivered-To|Return-Path|Received|Received-SPF|Authentication-Results|ARC-[A-Za-z-]+|DKIM-Signature|MIME-Version|Content-Type|Content-Transfer-Encoding|Content-Disposition|Message-ID|Thread-Topic|Thread-Index|X-[A-Za-z0-9-]+):\s*/i;
+const FORWARDED_WRAPPER_RE = /^-{3,}\s*(?:Forwarded message|Original Message)\s*-{3,}$/i;
+
+function decodeQuotedPrintable(input: string): string {
+  const unfolded = input.replace(/=\r?\n/g, '');
+  const bytes: number[] = [];
+  for (let i = 0; i < unfolded.length; i++) {
+    if (unfolded[i] === '=' && /^[0-9A-Fa-f]{2}$/.test(unfolded.slice(i + 1, i + 3))) {
+      bytes.push(parseInt(unfolded.slice(i + 1, i + 3), 16));
+      i += 2;
+    } else {
+      const code = unfolded.charCodeAt(i);
+      if (code < 128) {
+        bytes.push(code);
+      } else {
+        const utf8 = new TextEncoder().encode(unfolded[i]);
+        utf8.forEach((b) => bytes.push(b));
+      }
+    }
+  }
+  try {
+    return new TextDecoder('utf-8', { fatal: false }).decode(new Uint8Array(bytes));
+  } catch {
+    return unfolded;
+  }
+}
+
+function decodeBase64Utf8(input: string): string {
+  try {
+    const cleaned = input.replace(/\s+/g, '');
+    const binary = atob(cleaned);
+    const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));
+    return new TextDecoder('utf-8', { fatal: false }).decode(bytes);
+  } catch {
+    return input;
+  }
+}
+
+function stripBasicHtml(html: string): string {
+  return html
+    .replace(/<(?:style|script)[^>]*>[\s\S]*?<\/(?:style|script)>/gi, ' ')
+    .replace(/<(?:br|\/p|\/div|\/li|\/tr|\/h[1-6])[^>]*>/gi, '\n')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+function splitTopHeadersAndBody(normalized: string): {
+  headerLines: string[];
+  body: string;
+  sawForwardWrapper: boolean;
+} {
   const lines = normalized.split('\n');
-  const strippedNotes: string[] = [];
+  let startIdx = 0;
+  let sawForwardWrapper = false;
 
-  let extractedSender: string | undefined;
-  let extractedSubject: string | undefined;
+  if (lines.length > 1 && FORWARDED_WRAPPER_RE.test(lines[0].trim())) {
+    sawForwardWrapper = true;
+    startIdx = 1;
+  }
 
-  // Extract optional email headers at the top (e.g., From: / Subject:)
-  let bodyStartIdx = 0;
-  let headerLines = 0;
-  for (let i = 0; i < Math.min(lines.length, 8); i++) {
+  const headerLines: string[] = [];
+  let bodyStartIdx = startIdx;
+
+  for (let i = startIdx; i < lines.length; i++) {
     const line = lines[i];
-    if (/^(From|Sent|To|Cc|Date|Subject):\s+/i.test(line)) {
-      headerLines++;
-      if (/^From:\s*(.+)/i.test(line)) {
-        extractedSender = line.replace(/^From:\s*/i, '').trim();
-      }
-      if (/^Subject:\s*(.+)/i.test(line)) {
-        extractedSubject = line.replace(/^Subject:\s*/i, '').trim();
-      }
+    if (MAIL_HEADER_RE.test(line)) {
+      headerLines.push(line);
       bodyStartIdx = i + 1;
-    } else if (headerLines > 0 && line.trim() === '') {
+    } else if (headerLines.length > 0 && /^[ \t]+\S/.test(line)) {
+      // Unfold RFC 2822 multiline header continuations (e.g. Received, DKIM, Content-Type boundary)
+      headerLines[headerLines.length - 1] += ` ${line.trim()}`;
+      bodyStartIdx = i + 1;
+    } else if (headerLines.length > 0 && line.trim() === '') {
       bodyStartIdx = i + 1;
       break;
     } else {
       break;
     }
   }
-  if (headerLines > 0) {
-    strippedNotes.push(`Parsed ${headerLines} email header line(s) into metadata`);
+
+  if (headerLines.length === 0) {
+    return { headerLines: [], body: normalized, sawForwardWrapper: false };
   }
 
+  return {
+    headerLines,
+    body: lines.slice(bodyStartIdx).join('\n'),
+    sawForwardWrapper,
+  };
+}
+
+function extractMimeBody(normalized: string): {
+  sender?: string;
+  subject?: string;
+  headerCount: number;
+  bodyText: string;
+} {
+  const { headerLines, body } = splitTopHeadersAndBody(normalized);
+  if (headerLines.length === 0) {
+    return { headerCount: 0, bodyText: normalized };
+  }
+
+  let sender: string | undefined;
+  let subject: string | undefined;
+  let contentType = '';
+  let encoding = '';
+
+  for (const h of headerLines) {
+    if (/^From:\s*/i.test(h) && !sender) sender = h.replace(/^From:\s*/i, '').trim();
+    else if (/^Subject:\s*/i.test(h) && !subject) subject = h.replace(/^Subject:\s*/i, '').trim();
+    else if (/^Content-Type:\s*/i.test(h)) contentType = h.replace(/^Content-Type:\s*/i, '');
+    else if (/^Content-Transfer-Encoding:\s*/i.test(h)) {
+      encoding = h.replace(/^Content-Transfer-Encoding:\s*/i, '').trim().toLowerCase();
+    }
+  }
+
+  const boundaryMatch = contentType.match(/boundary=(?:"([^"]+)"|([^\s;]+))/i);
+  if (/multipart\//i.test(contentType) && boundaryMatch) {
+    const boundary = boundaryMatch[1] || boundaryMatch[2];
+    const escaped = boundary.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const rawParts = body.split(new RegExp(`--${escaped}(?:--)?\\s*\n?`));
+    let plainText: string | null = null;
+    let htmlFallback: string | null = null;
+
+    for (const part of rawParts) {
+      if (!part.trim()) continue;
+      const parsedPart = extractMimeBody(part.trimStart());
+      const partTypeHeader = splitTopHeadersAndBody(part.trimStart()).headerLines.find((l) =>
+        /^Content-Type:\s*/i.test(l)
+      ) ?? '';
+      if (/text\/html/i.test(partTypeHeader)) {
+        if (!htmlFallback) htmlFallback = stripBasicHtml(parsedPart.bodyText);
+      } else if (parsedPart.bodyText.trim()) {
+        plainText = parsedPart.bodyText;
+        break;
+      }
+    }
+
+    return {
+      sender,
+      subject,
+      headerCount: headerLines.length,
+      bodyText: plainText ?? htmlFallback ?? body,
+    };
+  }
+
+  let decoded = body;
+  if (encoding.includes('quoted-printable')) {
+    decoded = decodeQuotedPrintable(decoded);
+  } else if (encoding.includes('base64')) {
+    decoded = decodeBase64Utf8(decoded);
+  }
+  if (/text\/html/i.test(contentType)) {
+    decoded = stripBasicHtml(decoded);
+  }
+
+  return { sender, subject, headerCount: headerLines.length, bodyText: decoded };
+}
+
+/**
+ * Strips quoted email reply chains, forwarded dividers, and trailing email signatures
+ * so an agency footer or old conversation never leaks into client requirements.
+ */
+export function stripThreadsAndSignatures(raw: string): ThreadStripResult {
+  const normalized = raw.replace(/\r\n/g, '\n');
+  const strippedNotes: string[] = [];
+
+  let extractedSender: string | undefined;
+  let extractedSubject: string | undefined;
+
+  const { headerLines, body, sawForwardWrapper } = splitTopHeadersAndBody(normalized);
+  for (const line of headerLines) {
+    if (/^From:\s*(.+)/i.test(line) && !extractedSender) {
+      extractedSender = line.replace(/^From:\s*/i, '').trim();
+    } else if (/^Subject:\s*(.+)/i.test(line) && !extractedSubject) {
+      extractedSubject = line.replace(/^Subject:\s*/i, '').trim();
+    }
+  }
+  if (headerLines.length > 0) {
+    strippedNotes.push(
+      sawForwardWrapper
+        ? `Unwrapped forwarded header + ${headerLines.length} header line(s)`
+        : `Parsed ${headerLines.length} email header line(s) into metadata`
+    );
+  }
+
+  const lines = body.split('\n');
   const kept: string[] = [];
   let droppedQuotedLines = 0;
   let droppedReplyChain = false;
   let droppedSignature = false;
 
-  for (let i = bodyStartIdx; i < lines.length; i++) {
+  for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     const trimmed = line.trim();
 
@@ -57,7 +214,7 @@ export function stripThreadsAndSignatures(raw: string): ThreadStripResult {
     if (
       kept.some((l) => l.trim().length > 0) &&
       (/^On\s+.{5,80}\s+wrote:\s*$/i.test(trimmed) ||
-        /^-{3,}\s*(?:Original Message|Forwarded message)\s*-{3,}$/i.test(trimmed) ||
+        FORWARDED_WRAPPER_RE.test(trimmed) ||
         /^From:\s+.+@.+$/i.test(trimmed))
     ) {
       droppedReplyChain = true;
@@ -237,6 +394,44 @@ export function normalizeQuoteMatch(rawText: string, candidateQuote: string): Ci
   };
 }
 
+const BINARY_FILE_EXT_RE = /\.(pdf|docx?|xlsx?|pptx?|png|jpe?g|gif|webp|zip|rar|exe)$/i;
+
+export function detectChannelFromFilename(filename: string): SourceChannel {
+  const lower = filename.toLowerCase();
+  if (lower.endsWith('.json')) return 'slack_webhook';
+  if (lower.endsWith('.eml')) return 'email_eml';
+  return 'transcript';
+}
+
+export async function readTextUpload(
+  file: File
+): Promise<{ ok: true; text: string; channel: SourceChannel } | { ok: false; error: string }> {
+  if (BINARY_FILE_EXT_RE.test(file.name)) {
+    return {
+      ok: false,
+      error: `"${file.name}" is a binary document. Copy-paste its text or upload .eml, .txt, .md, .vtt, or .json.`,
+    };
+  }
+  try {
+    const text = await file.text();
+    if (!text.trim()) {
+      return { ok: false, error: `"${file.name}" is empty — nothing to import.` };
+    }
+    const sample = text.slice(0, 400);
+    let suspicious = 0;
+    for (let i = 0; i < sample.length; i++) {
+      const code = sample.charCodeAt(i);
+      if (code === 65533 || (code < 32 && code !== 9 && code !== 10 && code !== 13)) suspicious++;
+    }
+    if (text.includes('\u0000') || text.startsWith('%PDF-') || (sample.length > 0 && suspicious / sample.length > 0.1)) {
+      return { ok: false, error: `"${file.name}" contains unreadable binary bytes. Paste plain text instead.` };
+    }
+    return { ok: true, text, channel: detectChannelFromFilename(file.name) };
+  } catch {
+    return { ok: false, error: `Could not read "${file.name}". Please paste its contents directly.` };
+  }
+}
+
 /**
  * Parses uploaded .eml, .vtt transcript, Slack/Webhook JSON, or plain .txt/.md files into a SourceEnvelope.
  */
@@ -277,8 +472,27 @@ export function parseInboundPayload(
     working = vttLines.join('\n');
   }
 
+  let mimeHeaderNotes: string[] = [];
+  if (
+    channel === 'email_eml' ||
+    (filename && filename.toLowerCase().endsWith('.eml')) ||
+    /^(?:Delivered-To|Return-Path|Received|MIME-Version|Content-Type):\s+/im.test(
+      working.split('\n').slice(0, 6).join('\n')
+    )
+  ) {
+    const normalized = working.replace(/\r\n/g, '\n');
+    const mime = extractMimeBody(normalized);
+    if (mime.headerCount > 0) {
+      sender = mime.sender ?? sender;
+      subject = mime.subject ?? subject;
+      working = mime.bodyText;
+      mimeHeaderNotes = [`Parsed ${mime.headerCount} email header line(s) into metadata`];
+    }
+  }
+
   const stripped = stripThreadsAndSignatures(working);
   const { redactions } = redactLocalPii(stripped.cleanedText);
+  const combinedNotes = Array.from(new Set([...mimeHeaderNotes, ...stripped.strippedNotes]));
 
   return {
     id: `src-${Date.now()}`,
@@ -288,7 +502,7 @@ export function parseInboundPayload(
     timestamp: new Date().toISOString(),
     rawText: content,
     cleanedText: stripped.cleanedText,
-    strippedNotes: stripped.strippedNotes,
+    strippedNotes: combinedNotes,
     piiRedactions: redactions,
   };
 }

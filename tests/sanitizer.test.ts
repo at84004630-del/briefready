@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   normalizeQuoteMatch,
   parseInboundPayload,
+  readTextUpload,
   redactLocalPii,
   restorePii,
   stripThreadsAndSignatures,
@@ -78,5 +79,80 @@ VerveHealth | +91-9876543210`;
 <v Client>We need a 3-page site with contact form.</v>`;
     const envVtt = parseInboundPayload(vtt, 'transcript', 'call.vtt');
     expect(envVtt.cleanedText).toBe('We need a 3-page site with contact form.');
+  });
+
+  it('preserves body of full RFC2822 .eml with Delivered-To, folded Received, DKIM, and Subject/From headers', () => {
+    const gmailEml = `Delivered-To: team@agency.com
+Received: by 2002:a05:6000:1234 with SMTP id abc123;
+        Fri, 11 Dec 2026 10:00:00 -0800 (PST)
+DKIM-Signature: v=1; a=rsa-sha256; d=gmail.com; s=20230601; b=abcdef
+MIME-Version: 1.0
+Date: Fri, 11 Dec 2026 10:00:00 -0800
+Message-ID: <xyz@mail.gmail.com>
+Subject: Clinic Redesign Request
+From: Priya Nair <priya@clinic.org>
+Content-Type: text/plain; charset="UTF-8"
+
+Hi team, we need a 4-page clinic site by June 1, 2026 under $5,000.
+
+Best regards,
+Priya Nair`;
+
+    const env = parseInboundPayload(gmailEml, 'email_eml', 'gmail.eml');
+    expect(env.sender).toBe('Priya Nair <priya@clinic.org>');
+    expect(env.subject).toBe('Clinic Redesign Request');
+    expect(env.cleanedText).toBe('Hi team, we need a 4-page clinic site by June 1, 2026 under $5,000.');
+  });
+
+  it('decodes multipart/alternative quoted-printable .eml bodies and handles forwarded wrappers', () => {
+    const multipartEml = `From: Leo <leo@studio.io>
+Subject: Landing page scope
+MIME-Version: 1.0
+Content-Type: multipart/alternative; boundary="b123"
+
+--b123
+Content-Type: text/plain; charset="UTF-8"
+Content-Transfer-Encoding: quoted-printable
+
+Need=20a 2-page landing=
+ page under $2,500 by May 15.
+
+Thanks,
+Leo
+--b123
+Content-Type: text/html; charset="UTF-8"
+
+<p>Need a 2-page landing page under $2,500 by May 15.</p>
+--b123--`;
+
+    const mimeEnv = parseInboundPayload(multipartEml, 'email_eml', 'multipart.eml');
+    expect(mimeEnv.sender).toBe('Leo <leo@studio.io>');
+    expect(mimeEnv.subject).toBe('Landing page scope');
+    expect(mimeEnv.cleanedText).toBe('Need a 2-page landing page under $2,500 by May 15.');
+
+    const forwarded = `---------- Forwarded message ---------
+From: Client <client@co.com>
+Subject: New portal
+
+Hi team, we need a 3-page booking portal by July 1 under $4,000.`;
+
+    const fwdRes = stripThreadsAndSignatures(forwarded);
+    expect(fwdRes.extractedSender).toBe('Client <client@co.com>');
+    expect(fwdRes.extractedSubject).toBe('New portal');
+    expect(fwdRes.cleanedText).toBe('Hi team, we need a 3-page booking portal by July 1 under $4,000.');
+  });
+
+  it('rejects binary or empty uploads via readTextUpload and accepts valid text payloads', async () => {
+    const pdfFile = new File(['%PDF-1.4 fake'], 'brief.pdf', { type: 'application/pdf' });
+    const pdfRes = await readTextUpload(pdfFile);
+    expect(pdfRes.ok).toBe(false);
+
+    const emlFile = new File(['From: A <a@b.com>\n\nBuild a 1-page site'], 'ask.eml', { type: 'message/rfc822' });
+    const emlRes = await readTextUpload(emlFile);
+    expect(emlRes.ok).toBe(true);
+    if (emlRes.ok) {
+      expect(emlRes.channel).toBe('email_eml');
+      expect(emlRes.text).toContain('Build a 1-page site');
+    }
   });
 });

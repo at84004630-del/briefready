@@ -1,7 +1,7 @@
-import React, { useState } from 'react';
-import { Cloud, FileUp, Shield, Sparkles, Webhook, X } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { AlertCircle, Cloud, FileCheck2, FileUp, Shield, Sparkles, Webhook, X } from 'lucide-react';
 import type { SourceChannel } from '../engine/types';
-import { parseInboundPayload, redactLocalPii } from '../engine/sanitizer';
+import { parseInboundPayload, readTextUpload, redactLocalPii } from '../engine/sanitizer';
 import type { HybridConfig } from '../engine/hybridClient';
 import { useModalDialog } from '../hooks/useModalDialog';
 
@@ -54,31 +54,50 @@ export const ImportModal: React.FC<ImportModalProps> = ({
 
   const [modalTab, setModalTab] = useState<'import' | 'advanced'>('import');
   const [channel, setChannel] = useState<SourceChannel>('email_eml');
-  const [payloadText, setPayloadText] = useState<string>(SAMPLE_EML);
+  const [payloadText, setPayloadText] = useState<string>('');
+  const [selectedFileName, setSelectedFileName] = useState<string | null>(null);
+  const [fileError, setFileError] = useState<string | null>(null);
   const [aiEnabled, setAiEnabled] = useState<boolean>(hybridConfig.enabled);
   const [proxyUrl, setProxyUrl] = useState<string>(hybridConfig.proxyUrl ?? '');
   const [apiKey, setApiKey] = useState<string>(hybridConfig.apiKey ?? '');
   const [model, setModel] = useState<HybridConfig['model']>(hybridConfig.model ?? 'gemini-4-hydrogen');
   const [outWebhook, setOutWebhook] = useState<string>(webhookUrl);
 
+  useEffect(() => {
+    if (open) {
+      setModalTab('import');
+      setPayloadText('');
+      setSelectedFileName(null);
+      setFileError(null);
+      setAiEnabled(hybridConfig.enabled);
+      setProxyUrl(hybridConfig.proxyUrl ?? '');
+      setApiKey(hybridConfig.apiKey ?? '');
+      setModel(hybridConfig.model ?? 'gemini-4-hydrogen');
+      setOutWebhook(webhookUrl);
+    }
+  }, [open, hybridConfig, webhookUrl]);
+
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
-    const text = await file.text();
-    const ext = file.name.toLowerCase();
-    const detectedChannel: SourceChannel = ext.endsWith('.json')
-      ? 'slack_webhook'
-      : ext.endsWith('.vtt')
-        ? 'transcript'
-        : ext.endsWith('.eml')
-          ? 'email_eml'
-          : 'transcript';
-    setChannel(detectedChannel);
-    setPayloadText(text);
+
+    const result = await readTextUpload(file);
+    if (!result.ok) {
+      setSelectedFileName(null);
+      setFileError(result.error);
+      return;
+    }
+
+    setChannel(result.channel);
+    setPayloadText(result.text);
+    setSelectedFileName(file.name);
+    setFileError(null);
   };
 
-  const previewEnvelope = parseInboundPayload(payloadText, channel);
+  const previewEnvelope = parseInboundPayload(payloadText, channel, selectedFileName ?? undefined);
   const piiPreview = redactLocalPii(previewEnvelope.cleanedText);
+  const hasCleanedContent = previewEnvelope.cleanedText.trim().length > 0;
 
   const handleImportSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -86,7 +105,11 @@ export const ImportModal: React.FC<ImportModalProps> = ({
       { enabled: aiEnabled, proxyUrl: proxyUrl.trim(), apiKey: apiKey.trim(), model },
       outWebhook.trim()
     );
-    if (modalTab === 'import' && payloadText.trim()) {
+    if (modalTab === 'import') {
+      if (!hasCleanedContent) {
+        setFileError('Paste a message or choose a text/email file before importing.');
+        return;
+      }
       onImportText(
         previewEnvelope.cleanedText,
         payloadText,
@@ -180,6 +203,8 @@ export const ImportModal: React.FC<ImportModalProps> = ({
                     onClick={() => {
                       setChannel('email_eml');
                       setPayloadText(SAMPLE_EML);
+                      setSelectedFileName(null);
+                      setFileError(null);
                     }}
                   >
                     Sample Email
@@ -190,6 +215,8 @@ export const ImportModal: React.FC<ImportModalProps> = ({
                     onClick={() => {
                       setChannel('slack_webhook');
                       setPayloadText(SAMPLE_SLACK_JSON);
+                      setSelectedFileName(null);
+                      setFileError(null);
                     }}
                   >
                     Sample Slack
@@ -204,11 +231,31 @@ export const ImportModal: React.FC<ImportModalProps> = ({
                 id="inbound-payload-textarea"
                 className="request-textarea"
                 style={{ minHeight: 160 }}
+                placeholder="Paste a client email, forwarded message, Slack JSON, or .vtt transcript — or click Choose File / Sample Email above..."
                 value={payloadText}
-                onChange={(e) => setPayloadText(e.target.value)}
+                onChange={(e) => {
+                  setPayloadText(e.target.value);
+                  setFileError(null);
+                }}
               />
 
-              {previewEnvelope.strippedNotes.length > 0 && (
+              {fileError && (
+                <div className="hygiene-note" style={{ color: 'var(--rose-text)', background: 'var(--rose-bg)', borderColor: 'var(--rose-border)' }}>
+                  <AlertCircle size={13} />
+                  <span>{fileError}</span>
+                </div>
+              )}
+
+              {selectedFileName && !fileError && (
+                <div className="hygiene-note">
+                  <FileCheck2 size={13} />
+                  <span>
+                    Loaded <strong>{selectedFileName}</strong> — click <strong>Import Message</strong> below to apply.
+                  </span>
+                </div>
+              )}
+
+              {previewEnvelope.strippedNotes.length > 0 && payloadText.trim() && (
                 <div className="hygiene-note">
                   <Shield size={13} />
                   <span>{previewEnvelope.strippedNotes.join(' · ')}</span>
@@ -325,7 +372,11 @@ export const ImportModal: React.FC<ImportModalProps> = ({
             <button type="button" className="btn btn-sm" onClick={onClose}>
               Cancel
             </button>
-            <button type="submit" className="btn btn-sm btn-emerald">
+            <button
+              type="submit"
+              className="btn btn-sm btn-emerald"
+              disabled={modalTab === 'import' && !hasCleanedContent}
+            >
               {modalTab === 'import' ? 'Import Message' : 'Save Settings'}
             </button>
           </div>
