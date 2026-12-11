@@ -1,10 +1,12 @@
 import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowLeft,
   Check,
   CheckCircle2,
   Copy,
   Lock,
+  Play,
   ShieldAlert,
 } from 'lucide-react';
 import type { BaselineSnapshot, ScopeDiffItem, ScopeDiffResult } from '../engine/types';
@@ -70,6 +72,7 @@ interface ScopeCreepPanelProps {
   briefTitle?: string;
   sourceMeta?: { sender?: string; subject?: string };
   onLockBaseline: () => void;
+  onTryDemo?: () => void;
   onBackToScope?: () => void;
   onCopy: (text: string, label: string) => void;
   onNotify?: (msg: string) => void;
@@ -81,6 +84,7 @@ export const ScopeCreepPanel: React.FC<ScopeCreepPanelProps> = ({
   briefTitle,
   sourceMeta,
   onLockBaseline,
+  onTryDemo,
   onBackToScope,
   onCopy,
   onNotify,
@@ -98,26 +102,38 @@ export const ScopeCreepPanel: React.FC<ScopeCreepPanelProps> = ({
   if (!baseline) {
     return (
       <div style={{ textAlign: 'center', padding: '1.8rem 1rem' }}>
-        <Lock size={28} color="var(--emerald)" style={{ marginBottom: '0.5rem' }} />
-        <h2 style={{ margin: '0 0 0.35rem', fontSize: '1.02rem' }}>
-          Lock Baseline v1 to Activate the Scope-Creep Shield
-        </h2>
-        <p style={{ margin: '0 auto 1rem', maxWidth: '48ch', fontSize: '0.84rem', color: 'var(--ink-secondary)' }}>
+        <Lock size={28} color="var(--emerald)" style={{ marginBottom: '0.55rem' }} />
+        <h2 style={{ margin: '0 0 0.4rem', fontSize: '1.08rem', color: 'var(--ink)' }}>
           {hasRequest
-            ? 'Once your brief is confirmed (or signed off via the 60s Decision Card), lock Baseline v1. Any future client Slack/email message will be diffed against v1 to separate minor clarifications from billable Change Orders.'
-            : 'Paste or choose a client request in "1. Check a Request" first so there is a v1 brief to protect.'}
+            ? 'Save your current project plan to check for extra requests'
+            : 'No original project saved yet'}
+        </h2>
+        <p style={{ margin: '0 auto 1.15rem', maxWidth: '50ch', fontSize: '0.86rem', color: 'var(--ink-secondary)', lineHeight: 1.55 }}>
+          {hasRequest
+            ? 'Click below to save your current brief as the agreed plan. Once saved, paste any new client email or Slack message here to see what is already covered and what is unpaid extra work.'
+            : 'To catch unpaid extras, BriefReady needs to know what you originally promised in Step 1. Load a 1-click demo right here or enter your client’s request first.'}
         </p>
-        {hasRequest ? (
-          <button type="button" className="btn btn-emerald" onClick={onLockBaseline}>
-            <Lock size={14} /> Lock Current Brief as Baseline v1
-          </button>
-        ) : (
-          onBackToScope && (
-            <button type="button" className="btn btn-cobalt" onClick={onBackToScope}>
-              1. Check a Request First →
+
+        <div style={{ display: 'flex', justifyContent: 'center', gap: '0.55rem', flexWrap: 'wrap' }}>
+          {hasRequest ? (
+            <button type="button" className="btn btn-emerald" onClick={onLockBaseline}>
+              <Lock size={14} /> Save Current Project Plan →
             </button>
-          )
-        )}
+          ) : (
+            <>
+              {onTryDemo && (
+                <button type="button" className="btn btn-emerald" onClick={onTryDemo}>
+                  <Play size={14} /> Try Scope-Creep Demo →
+                </button>
+              )}
+              {onBackToScope && (
+                <button type="button" className="btn" onClick={onBackToScope}>
+                  <ArrowLeft size={14} /> Step 1: Enter Client Request
+                </button>
+              )}
+            </>
+          )}
+        </div>
       </div>
     );
   }
@@ -131,27 +147,27 @@ export const ScopeCreepPanel: React.FC<ScopeCreepPanelProps> = ({
 
   return (
     <div>
-      {/* Baseline Snapshot Summary */}
+      {/* Saved Project Agreement Summary */}
       <div className="verdict-callout is-ready">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontWeight: 700, fontSize: '0.85rem', color: 'var(--emerald)' }}>
             <Lock size={14} />
-            Baseline v1 Locked ({baseline.lockedAt})
+            Saved Project Plan ({baseline.lockedAt})
             {baseline.respondentName && ` · Signed off by ${baseline.respondentName}`}
           </div>
           <button type="button" className="btn btn-sm" onClick={onLockBaseline}>
-            Refresh Snapshot
+            Update Saved Plan
           </button>
         </div>
         <div style={{ fontSize: '0.78rem', color: 'var(--ink-secondary)', marginTop: '0.35rem' }}>
-          <strong>Confirmed deliverables/features:</strong>{' '}
+          <strong>What you agreed to build:</strong>{' '}
           {baseline.confirmedStatements.length > 0
             ? baseline.confirmedStatements.slice(0, 6).join(' · ')
-            : 'See Brief tab'}
+            : 'See Final Brief tab'}
           {baseline.excludedStatements.length > 0 && (
             <>
               {' '}
-              | <strong>Excluded:</strong> {baseline.excludedStatements.join(', ')}
+              | <strong>Explicitly left out:</strong> {baseline.excludedStatements.join(', ')}
             </>
           )}
         </div>
@@ -160,7 +176,7 @@ export const ScopeCreepPanel: React.FC<ScopeCreepPanelProps> = ({
       {/* Follow-up Client Message Input */}
       <div className="filter-row" style={{ marginBottom: '0.4rem' }}>
         <label htmlFor="scope-diff-input" className="doc-label">
-          Compare Client Follow-up Against Baseline v1
+          Paste Client’s New Follow-up Message
         </label>
         <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
           <button

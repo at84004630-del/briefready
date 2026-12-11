@@ -135,6 +135,40 @@ function mergeChecklistPreservingEdits(
   ];
 }
 
+function buildBaselineSnapshot(
+  source: Pick<AnalysisResult, 'findings' | 'domain' | 'rawRequest' | 'stats'>,
+  targetBrief: DraftBrief,
+  respondentName?: string,
+  settledCount?: number
+): BaselineSnapshot {
+  const confirmedStatements = [
+    ...targetBrief.deliverables.map((d) => d.text),
+    ...targetBrief.features.map((f) => f.text),
+    ...targetBrief.constraints.map((c) => c.text),
+    ...source.findings
+      .filter((f) => f.status === 'Confirmed' && f.citation)
+      .map((f) => f.citation!.quote),
+  ];
+  const excludedStatements = [
+    ...targetBrief.exclusions.map((e) => e.text),
+    ...source.findings
+      .filter((f) => f.status === 'OutOfScope' && f.citation)
+      .map((f) => f.citation!.quote),
+  ];
+
+  return {
+    id: `v1-${Date.now()}`,
+    lockedAt: new Date().toLocaleString(),
+    respondentName,
+    domain: source.domain,
+    rawRequest: source.rawRequest,
+    brief: targetBrief,
+    confirmedStatements: Array.from(new Set(confirmedStatements)),
+    excludedStatements: Array.from(new Set(excludedStatements)),
+    decisionsSettled: settledCount ?? source.stats.decisionsSettled,
+  };
+}
+
 export function useBriefWorkspace() {
   const initial = useMemo(() => loadPersistedWorkspace(), []);
   const toastTimerRef = useRef<number | null>(null);
@@ -405,21 +439,6 @@ export function useBriefWorkspace() {
     settledCount?: number
   ) => {
     const targetBrief = customBrief ?? editedBrief;
-    const confirmedStatements = [
-      ...targetBrief.deliverables.map((d) => d.text),
-      ...targetBrief.features.map((f) => f.text),
-      ...targetBrief.constraints.map((c) => c.text),
-      ...analysis.findings
-        .filter((f) => f.status === 'Confirmed' && f.citation)
-        .map((f) => f.citation!.quote),
-    ];
-    const excludedStatements = [
-      ...targetBrief.exclusions.map((e) => e.text),
-      ...analysis.findings
-        .filter((f) => f.status === 'OutOfScope' && f.citation)
-        .map((f) => f.citation!.quote),
-    ];
-
     const effectiveRespondent =
       respondentName ??
       targetBrief.fields.find((f) => f.signedOffBy)?.signedOffBy ??
@@ -431,18 +450,34 @@ export function useBriefWorkspace() {
         baseline?.rawRequest === analysis.rawRequest ? baseline.decisionsSettled : 0
       );
 
-    setBaseline({
-      id: `v1-${Date.now()}`,
-      lockedAt: new Date().toLocaleString(),
-      respondentName: effectiveRespondent,
-      domain: analysis.domain,
-      rawRequest: analysis.rawRequest,
-      brief: targetBrief,
-      confirmedStatements: Array.from(new Set(confirmedStatements)),
-      excludedStatements: Array.from(new Set(excludedStatements)),
-      decisionsSettled: effectiveSettled,
+    setBaseline(buildBaselineSnapshot(analysis, targetBrief, effectiveRespondent, effectiveSettled));
+    showToast('Saved agreed project plan');
+  };
+
+  const handleLoadScopeCreepDemo = () => {
+    const sample = SAMPLE_REQUESTS.find((s) => s.id === 'clinic-mixed') ?? SAMPLE_REQUESTS[0];
+    const demoAnalysis = analyzeProjectRequest(sample.text, {
+      domain: sample.domain,
+      channel: 'manual',
     });
-    showToast('Baseline v1 locked');
+    setDomainOverride(sample.domain);
+    setSourceChannel('manual');
+    setSourceMeta({});
+    setBuilderResolutions({});
+    setEditedBrief(demoAnalysis.brief);
+    setEditedChecklist(demoAnalysis.checklist);
+    setEditedQuestions(demoAnalysis.questions);
+    setRawRequest(sample.text);
+    setBaseline(
+      buildBaselineSnapshot(
+        demoAnalysis,
+        demoAnalysis.brief,
+        'Sample Client Agreement',
+        demoAnalysis.stats.decisionsSettled
+      )
+    );
+    setAppMode('followup');
+    showToast('Loaded sample project — test follow-up messages below');
   };
 
   const handleDecisionCardSubmit = (submission: ClientSubmission) => {
@@ -586,6 +621,7 @@ export function useBriefWorkspace() {
     toggleQuestionForDecision,
     handleDropFile,
     handleLockBaseline,
+    handleLoadScopeCreepDemo,
     handleDecisionCardSubmit,
     handleSendWebhook,
     handleDownloadMarkdown,

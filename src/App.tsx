@@ -463,10 +463,10 @@ export function App() {
         <main id="main-content" className="scope-stage" tabIndex={-1}>
           <div style={{ marginBottom: '1rem' }}>
             <h1 className="hero-headline" style={{ fontSize: '1.75rem' }}>
-              Check a client follow-up for <em>scope creep.</em>
+              Check a client message for <em>extra work.</em>
             </h1>
             <p className="hero-subline">
-              Compare any new client Slack or email update against your locked v1 brief before saying yes.
+              Paste any new follow-up email or Slack message to see what was already agreed and what should be quoted separately.
             </p>
           </div>
           <div className="sheet">
@@ -477,6 +477,7 @@ export function App() {
                 briefTitle={ws.editedBrief.title}
                 sourceMeta={ws.sourceMeta}
                 onLockBaseline={() => ws.handleLockBaseline()}
+                onTryDemo={ws.handleLoadScopeCreepDemo}
                 onBackToScope={() => ws.setAppMode('scope')}
                 onCopy={ws.handleCopy}
                 onNotify={ws.showToast}
