@@ -7,7 +7,10 @@ import {
   DECISION_CARD_TEMPLATES,
 } from '../engine/briefBuilder';
 import {
+  type BriefDownloadFormat,
+  exportBriefDocumentHtml,
   exportBriefMarkdown,
+  exportBriefPlainText,
   exportFullPackageMarkdown,
   exportWebhookPayload,
 } from '../engine/exporters';
@@ -17,6 +20,7 @@ import { parseInboundPayload, readTextUpload } from '../engine/sanitizer';
 import type {
   AnalysisResult,
   BaselineSnapshot,
+  BriefField,
   BuilderDecisionResolution,
   ChecklistItem,
   Citation,
@@ -28,14 +32,16 @@ import type {
   HighlightSpan,
   SourceChannel,
 } from '../engine/types';
-import { copyToClipboard, downloadTextFile } from '../utils/browser';
+import { copyToClipboard, downloadTextFile, printHtmlDocument } from '../utils/browser';
 
 export type WorkspaceMode = 'scope' | 'followup';
 export type WorkspaceTab = 'clarify' | 'brief';
 
 const STORAGE_KEY = 'briefready_v2_workspace';
+const WORKSPACE_SCHEMA_VERSION = 3;
 
 interface PersistedWorkspace {
+  schemaVersion?: number;
   rawRequest: string;
   domainOverride?: DomainPackKey;
   sourceChannel: SourceChannel;
@@ -47,6 +53,7 @@ interface PersistedWorkspace {
   builderResolutions?: Partial<Record<DecisionDimensionKey, BuilderDecisionResolution>>;
   baseline?: BaselineSnapshot | null;
   webhookUrl?: string;
+  migratedSignedFields?: BriefField[];
 }
 
 const EMPTY_BRIEF: DraftBrief = {
@@ -65,18 +72,27 @@ function loadPersistedWorkspace(): PersistedWorkspace {
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<PersistedWorkspace>;
       if (typeof parsed.rawRequest === 'string') {
+        const isCurrentSchema = parsed.schemaVersion === WORKSPACE_SCHEMA_VERSION;
+        const migratedSignedFields =
+          !isCurrentSchema && parsed.editedBrief?.fields
+            ? parsed.editedBrief.fields.filter(
+                (f) => f.key !== 'projectSummary' && Boolean(f.signedOffBy)
+              )
+            : undefined;
         return {
+          schemaVersion: WORKSPACE_SCHEMA_VERSION,
           rawRequest: parsed.rawRequest,
           domainOverride: parsed.domainOverride,
           sourceChannel: parsed.sourceChannel ?? 'manual',
           sourceSender: parsed.sourceSender,
           sourceSubject: parsed.sourceSubject,
-          editedBrief: parsed.editedBrief,
-          editedChecklist: parsed.editedChecklist,
-          editedQuestions: parsed.editedQuestions,
+          editedBrief: isCurrentSchema ? parsed.editedBrief : undefined,
+          editedChecklist: isCurrentSchema ? parsed.editedChecklist : undefined,
+          editedQuestions: isCurrentSchema ? parsed.editedQuestions : undefined,
           builderResolutions: parsed.builderResolutions ?? {},
           baseline: parsed.baseline ?? null,
           webhookUrl: parsed.webhookUrl ?? '',
+          migratedSignedFields,
         };
       }
     }
@@ -85,11 +101,52 @@ function loadPersistedWorkspace(): PersistedWorkspace {
   }
 
   return {
+    schemaVersion: WORKSPACE_SCHEMA_VERSION,
     rawRequest: '',
     sourceChannel: 'manual',
     builderResolutions: {},
     baseline: null,
     webhookUrl: '',
+  };
+}
+
+function applyMigratedSignedFields(brief: DraftBrief, signedFields?: BriefField[]): DraftBrief {
+  if (!signedFields || signedFields.length === 0) return brief;
+  const byKey = new Map(signedFields.map((f) => [f.key, f]));
+  const updatedFields = brief.fields.map((field) => {
+    const prior = byKey.get(field.key);
+    if (!prior) return field;
+    return {
+      ...field,
+      value: prior.value,
+      isTbc: prior.isTbc,
+      edited: true,
+      draftByBuilder: false,
+      signedOffBy: prior.signedOffBy,
+      signedOffAt: prior.signedOffAt,
+    };
+  });
+
+  const openCount = updatedFields.filter(
+    (f) => f.key !== 'projectSummary' && (f.isTbc || f.draftByBuilder)
+  ).length;
+  const signer = signedFields[0]?.signedOffBy;
+  return {
+    ...brief,
+    fields: updatedFields.map((field) => {
+      if (field.key !== 'projectSummary') return field;
+      const baseText = field.value
+        .replace(/\s*(?:Unresolved scope|Remaining open areas|All key scope areas|Draft scope:).*$/i, '')
+        .trim();
+      return {
+        ...field,
+        value:
+          openCount === 0 && signer
+            ? `${baseText} All key scope fields signed off (${signer}).`.trim()
+            : `${baseText} ${openCount} ${openCount === 1 ? 'item remains' : 'items remain'} "To be confirmed".`.trim(),
+        signedOffBy: signer ?? field.signedOffBy,
+      };
+    }),
   };
 }
 
@@ -197,18 +254,43 @@ export function useBriefWorkspace() {
 
   const [analysis, setAnalysis] = useState<AnalysisResult>(deterministicAnalysis);
   const [editedBrief, setEditedBrief] = useState<DraftBrief>(
-    initial.editedBrief ?? deterministicAnalysis.brief
+    () =>
+      initial.editedBrief ??
+      applyMigratedSignedFields(deterministicAnalysis.brief, initial.migratedSignedFields)
   );
   const [editedChecklist, setEditedChecklist] = useState<ChecklistItem[]>(
     initial.editedChecklist ?? deterministicAnalysis.checklist
   );
-  const [editedQuestions, setEditedQuestions] = useState<ClientQuestion[]>(
-    initial.editedQuestions ?? deterministicAnalysis.questions
-  );
+  const [editedQuestions, setEditedQuestions] = useState<ClientQuestion[]>(() => {
+    if (initial.editedQuestions) return initial.editedQuestions;
+    if (!initial.migratedSignedFields?.length) return deterministicAnalysis.questions;
+    const signedFieldKeys = new Set(initial.migratedSignedFields.map((f) => f.key));
+    return deterministicAnalysis.questions.map((q) => {
+      const fieldKey = q.decisionKey ? DECISION_CARD_TEMPLATES[q.decisionKey]?.briefFieldKey : undefined;
+      return fieldKey && signedFieldKeys.has(fieldKey) ? { ...q, included: false } : q;
+    });
+  });
   const [builderResolutions, setBuilderResolutions] = useState<
     Partial<Record<DecisionDimensionKey, BuilderDecisionResolution>>
   >(initial.builderResolutions ?? {});
-  const [baseline, setBaseline] = useState<BaselineSnapshot | null>(initial.baseline ?? null);
+  const [baseline, setBaseline] = useState<BaselineSnapshot | null>(() => {
+    if (!initial.baseline) return null;
+    if (initial.editedBrief) return initial.baseline;
+    const migrated = applyMigratedSignedFields(
+      deterministicAnalysis.brief,
+      initial.migratedSignedFields
+    );
+    return {
+      ...buildBaselineSnapshot(
+        deterministicAnalysis,
+        migrated,
+        initial.baseline.respondentName,
+        initial.baseline.decisionsSettled
+      ),
+      id: initial.baseline.id,
+      lockedAt: initial.baseline.lockedAt,
+    };
+  });
   const [isInitialMount, setIsInitialMount] = useState(true);
 
   const [appMode, setAppMode] = useState<WorkspaceMode>('scope');
@@ -273,6 +355,7 @@ export function useBriefWorkspace() {
   useEffect(() => {
     try {
       const payload: PersistedWorkspace = {
+        schemaVersion: WORKSPACE_SCHEMA_VERSION,
         rawRequest,
         domainOverride,
         sourceChannel,
@@ -535,7 +618,49 @@ export function useBriefWorkspace() {
     }
   };
 
-  const handleDownloadMarkdown = () => {
+  const handleDownloadBrief = (format: BriefDownloadFormat) => {
+    if (format === 'pdf') {
+      const html = exportBriefDocumentHtml(
+        editedBrief,
+        analysis.rawRequest,
+        baseline,
+        editedQuestions,
+        { forWord: false }
+      );
+      if (printHtmlDocument(html)) {
+        showToast('Opened Save as PDF / Print sheet');
+      } else {
+        downloadTextFile('briefready-project-brief.html', html, 'text/html;charset=utf-8');
+        showToast('Saved formatted HTML brief (open & press Ctrl+P for PDF)');
+      }
+      return;
+    }
+
+    if (format === 'doc') {
+      const docHtml = exportBriefDocumentHtml(
+        editedBrief,
+        analysis.rawRequest,
+        baseline,
+        editedQuestions,
+        { forWord: true }
+      );
+      downloadTextFile('briefready-project-brief.doc', docHtml, 'application/msword;charset=utf-8');
+      showToast('Downloaded briefready-project-brief.doc');
+      return;
+    }
+
+    if (format === 'txt') {
+      const txt = exportBriefPlainText(
+        editedBrief,
+        analysis.rawRequest,
+        baseline,
+        editedQuestions
+      );
+      downloadTextFile('briefready-project-brief.txt', txt, 'text/plain;charset=utf-8');
+      showToast('Downloaded briefready-project-brief.txt');
+      return;
+    }
+
     downloadTextFile(
       'briefready-project-brief.md',
       exportBriefMarkdown(editedBrief, analysis.rawRequest, baseline, editedQuestions),
@@ -625,7 +750,7 @@ export function useBriefWorkspace() {
     handleLoadScopeCreepDemo,
     handleDecisionCardSubmit,
     handleSendWebhook,
-    handleDownloadMarkdown,
+    handleDownloadBrief,
     handleImportInbound,
     handleCopyFullPackage,
   };

@@ -42,6 +42,49 @@ export function downloadTextFile(
   URL.revokeObjectURL(url);
 }
 
+/** Opens the OS Save-as-PDF / Print dialog from a hidden same-origin iframe so popup blockers never interfere. */
+export function printHtmlDocument(html: string): boolean {
+  if (typeof document === 'undefined' || !document.body) return false;
+  try {
+    const iframe = document.createElement('iframe');
+    iframe.style.position = 'fixed';
+    iframe.style.right = '0';
+    iframe.style.bottom = '0';
+    iframe.style.width = '0';
+    iframe.style.height = '0';
+    iframe.style.border = '0';
+    iframe.setAttribute('aria-hidden', 'true');
+
+    const cleanup = () => {
+      window.setTimeout(() => {
+        iframe.remove();
+      }, 1500);
+    };
+
+    iframe.onload = () => {
+      try {
+        const win = iframe.contentWindow;
+        if (!win) {
+          cleanup();
+          return;
+        }
+        win.addEventListener('afterprint', cleanup, { once: true });
+        win.focus();
+        win.print();
+        window.setTimeout(cleanup, 60_000);
+      } catch {
+        cleanup();
+      }
+    };
+
+    document.body.appendChild(iframe);
+    iframe.srcdoc = html;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function isPointerOutsideElement(
   event: React.PointerEvent<HTMLElement>,
   element: HTMLElement

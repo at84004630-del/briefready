@@ -434,6 +434,7 @@ export function App() {
                       rawRequest={ws.analysis.rawRequest}
                       isBaselineLocked={Boolean(ws.baseline)}
                       baseline={ws.baseline}
+                      questions={ws.editedQuestions}
                       sourceMeta={ws.sourceMeta}
                       checklistCount={ws.editedChecklist.length}
                       checklistDoneCount={checklistDoneCount}
@@ -441,7 +442,7 @@ export function App() {
                       onCiteClick={ws.handleCiteClick}
                       onCopy={ws.handleCopy}
                       onNotify={ws.showToast}
-                      onDownload={ws.handleDownloadMarkdown}
+                      onDownload={ws.handleDownloadBrief}
                       onReset={ws.handleResetEdits}
                       onLockBaseline={() => ws.handleLockBaseline()}
                       checklistSlot={

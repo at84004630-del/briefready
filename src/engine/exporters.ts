@@ -13,8 +13,7 @@ function capitalizeLine(s: string): string {
   return t.charAt(0).toUpperCase() + t.slice(1);
 }
 
-function formatCleanBullets(items: BriefItem[], emptyText = '- To be confirmed'): string {
-  if (items.length === 0) return emptyText;
+function cleanBulletLines(items: BriefItem[]): string[] {
   const seen = new Set<string>();
   const lines: string[] = [];
   for (const item of items) {
@@ -22,9 +21,119 @@ function formatCleanBullets(items: BriefItem[], emptyText = '- To be confirmed')
     const key = clean.toLowerCase();
     if (!clean || seen.has(key)) continue;
     seen.add(key);
-    lines.push(`- ${clean}`);
+    lines.push(clean);
   }
-  return lines.length > 0 ? lines.join('\n') : emptyText;
+  return lines;
+}
+
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+interface NormalizedBriefDetail {
+  label: string;
+  value: string;
+  badgeText: string;
+  badgeTone: 'agreed' | 'draft' | 'tbc' | 'confirmed';
+}
+
+interface NormalizedBriefExport {
+  title: string;
+  statusLine: string;
+  statusTone: 'agreed' | 'ready' | 'draft';
+  overview: string;
+  deliverables: string[];
+  features: string[];
+  details: NormalizedBriefDetail[];
+  constraints: string[];
+  responsibilities: string[];
+  exclusions: string[];
+  openQuestions: Array<{ topic: string; question: string; priorityLabel: string }>;
+  rawRequest: string;
+}
+
+function buildNormalizedBriefExport(
+  brief: DraftBrief,
+  rawRequest: string,
+  baseline: BaselineSnapshot | null = null,
+  openQuestions: ClientQuestion[] = []
+): NormalizedBriefExport {
+  const openFieldsCount = brief.fields.filter((f) => f.isTbc || f.draftByBuilder).length;
+  const overviewField = brief.fields.find((f) => f.key === 'projectSummary');
+  const detailFields = brief.fields.filter((f) => f.key !== 'projectSummary');
+
+  const statusTone: NormalizedBriefExport['statusTone'] = baseline
+    ? 'agreed'
+    : openFieldsCount === 0
+      ? 'ready'
+      : 'draft';
+
+  const statusLine = baseline
+    ? `Agreed Scope (${baseline.lockedAt})${baseline.respondentName ? ` · Signed off by ${baseline.respondentName}` : ''}`
+    : openFieldsCount === 0
+      ? 'Scope Ready (Pending final sign-off)'
+      : `Draft Scope (${openFieldsCount} item${openFieldsCount === 1 ? '' : 's'} still To be confirmed)`;
+
+  const details: NormalizedBriefDetail[] = detailFields.map((field) => {
+    if (field.isTbc) {
+      return {
+        label: field.label,
+        value: 'To be confirmed',
+        badgeText: 'To be confirmed',
+        badgeTone: 'tbc',
+      };
+    }
+    if (field.signedOffBy) {
+      return {
+        label: field.label,
+        value: field.value,
+        badgeText: `Signed off by ${field.signedOffBy}`,
+        badgeTone: 'agreed',
+      };
+    }
+    if (field.draftByBuilder) {
+      return {
+        label: field.label,
+        value: stripDraftSuffix(field.value),
+        badgeText: 'Builder draft — needs confirmation',
+        badgeTone: 'draft',
+      };
+    }
+    return {
+      label: field.label,
+      value: field.value,
+      badgeText: field.edited ? 'Edited' : 'Confirmed',
+      badgeTone: 'confirmed',
+    };
+  });
+
+  const nonBudgetConstraints = brief.constraints.filter(
+    (c) =>
+      !/^[$£€₹]|^(?:under|up to|max|around)\s+[$£€₹\d]/i.test(c.text.trim()) &&
+      !/\b(logo|brand\s+(?:colors|guidelines|kit|book))\b/i.test(c.text)
+  );
+
+  return {
+    title: brief.title.trim() || 'Project Brief',
+    statusLine,
+    statusTone,
+    overview: overviewField?.value?.trim() ?? '',
+    deliverables: cleanBulletLines(brief.deliverables),
+    features: cleanBulletLines(brief.features),
+    details,
+    constraints: nonBudgetConstraints.map((c) => capitalizeLine(c.text)).filter(Boolean),
+    responsibilities: brief.responsibilities.map((r) => capitalizeLine(r.text)).filter(Boolean),
+    exclusions: cleanBulletLines(brief.exclusions),
+    openQuestions: openQuestions
+      .filter((q) => q.included)
+      .map((q) => ({ topic: q.topic, question: q.question, priorityLabel: q.priorityLabel })),
+    rawRequest: rawRequest.trim(),
+  };
 }
 
 export function exportBriefMarkdown(
@@ -33,39 +142,31 @@ export function exportBriefMarkdown(
   baseline: BaselineSnapshot | null = null,
   openQuestions: ClientQuestion[] = []
 ): string {
-  const openFieldsCount = brief.fields.filter((f) => f.isTbc || f.draftByBuilder).length;
-  const overviewField = brief.fields.find((f) => f.key === 'projectSummary');
-  const detailFields = brief.fields.filter((f) => f.key !== 'projectSummary');
-
-  const statusLine = baseline
-    ? `Agreed Scope (${baseline.lockedAt})${baseline.respondentName ? ` · Signed off by ${baseline.respondentName}` : ''}`
-    : openFieldsCount === 0
-      ? 'Scope Ready (Pending final sign-off)'
-      : `Draft Scope (${openFieldsCount} item${openFieldsCount === 1 ? '' : 's'} still To be confirmed)`;
+  const data = buildNormalizedBriefExport(brief, rawRequest, baseline, openQuestions);
 
   const lines: string[] = [
-    `# ${brief.title}`,
+    `# ${data.title}`,
     '',
-    `**Status:** ${statusLine}`,
+    `**Status:** ${data.statusLine}`,
     '',
   ];
 
-  if (overviewField && overviewField.value) {
+  if (data.overview) {
     lines.push('## Overview');
-    lines.push(overviewField.value);
+    lines.push(data.overview);
     lines.push('');
   }
 
   lines.push('## Scope & Deliverables');
-  if (brief.deliverables.length > 0 || brief.features.length > 0) {
-    if (brief.deliverables.length > 0) {
+  if (data.deliverables.length > 0 || data.features.length > 0) {
+    if (data.deliverables.length > 0) {
       lines.push('**Deliverables:**');
-      lines.push(formatCleanBullets(brief.deliverables));
+      lines.push(...data.deliverables.map((d) => `- ${d}`));
       lines.push('');
     }
-    if (brief.features.length > 0) {
+    if (data.features.length > 0) {
       lines.push('**Interactive Features:**');
-      lines.push(formatCleanBullets(brief.features));
+      lines.push(...data.features.map((f) => `- ${f}`));
       lines.push('');
     }
   } else {
@@ -74,56 +175,313 @@ export function exportBriefMarkdown(
   }
 
   lines.push('## Timeline, Budget, Tech & Responsibilities');
-  for (const field of detailFields) {
-    if (field.isTbc) {
-      lines.push(`- **${field.label}:** To be confirmed`);
-    } else if (field.signedOffBy) {
-      lines.push(`- **${field.label}:** ${field.value} *(Signed off by ${field.signedOffBy})*`);
-    } else if (field.draftByBuilder) {
-      lines.push(`- **${field.label}:** ${stripDraftSuffix(field.value)} *(Builder draft — needs confirmation)*`);
+  for (const d of data.details) {
+    if (d.badgeTone === 'tbc') {
+      lines.push(`- **${d.label}:** To be confirmed`);
+    } else if (d.badgeTone === 'agreed' || d.badgeTone === 'draft') {
+      lines.push(`- **${d.label}:** ${d.value} *(${d.badgeText})*`);
     } else {
-      lines.push(`- **${field.label}:** ${field.value}`);
+      lines.push(`- **${d.label}:** ${d.value}`);
     }
   }
-
-  const nonBudgetConstraints = brief.constraints.filter(
-    (c) =>
-      !/^[$£€₹]|^(?:under|up to|max|around)\s+[$£€₹\d]/i.test(c.text.trim()) &&
-      !/\b(logo|brand\s+(?:colors|guidelines|kit|book))\b/i.test(c.text)
-  );
-  for (const c of nonBudgetConstraints) {
-    lines.push(`- **Standard / Constraint:** ${capitalizeLine(c.text)}`);
+  for (const c of data.constraints) {
+    lines.push(`- **Standard / Constraint:** ${c}`);
   }
-  for (const r of brief.responsibilities) {
-    lines.push(`- **Responsibility:** ${capitalizeLine(r.text)}`);
+  for (const r of data.responsibilities) {
+    lines.push(`- **Responsibility:** ${r}`);
   }
   lines.push('');
 
-  if (brief.exclusions.length > 0) {
+  if (data.exclusions.length > 0) {
     lines.push('## Explicitly Out of Scope');
-    lines.push(formatCleanBullets(brief.exclusions, '- None specified'));
+    lines.push(...data.exclusions.map((e) => `- ${e}`));
     lines.push('');
   }
 
-  const activeQuestions = openQuestions.filter((q) => q.included);
-  if (activeQuestions.length > 0) {
+  if (data.openQuestions.length > 0) {
     lines.push('## Open Questions Still Needing Confirmation');
-    activeQuestions.forEach((q, idx) => {
+    data.openQuestions.forEach((q, idx) => {
       lines.push(`${idx + 1}. **${q.topic}:** ${q.question}`);
     });
     lines.push('');
   }
 
-  if (rawRequest.trim()) {
+  if (data.rawRequest) {
     lines.push('---');
     lines.push('');
     lines.push('## Appendix: Original Client Request');
     lines.push('');
-    lines.push('> ' + rawRequest.trim().split(/\r?\n/).join('\n> '));
+    lines.push('> ' + data.rawRequest.split(/\r?\n/).join('\n> '));
     lines.push('');
   }
 
   return lines.join('\n');
+}
+
+export function exportBriefPlainText(
+  brief: DraftBrief,
+  rawRequest: string,
+  baseline: BaselineSnapshot | null = null,
+  openQuestions: ClientQuestion[] = []
+): string {
+  const data = buildNormalizedBriefExport(brief, rawRequest, baseline, openQuestions);
+  const lines: string[] = [
+    data.title.toUpperCase(),
+    '='.repeat(Math.min(72, Math.max(24, data.title.length))),
+    `Status: ${data.statusLine}`,
+    '',
+  ];
+
+  if (data.overview) {
+    lines.push('OVERVIEW');
+    lines.push(data.overview);
+    lines.push('');
+  }
+
+  lines.push('SCOPE & DELIVERABLES');
+  if (data.deliverables.length > 0) {
+    lines.push('Deliverables:');
+    data.deliverables.forEach((d) => lines.push(`  • ${d}`));
+    lines.push('');
+  }
+  if (data.features.length > 0) {
+    lines.push('Interactive Features:');
+    data.features.forEach((f) => lines.push(`  • ${f}`));
+    lines.push('');
+  }
+  if (data.deliverables.length === 0 && data.features.length === 0) {
+    lines.push('  • To be confirmed');
+    lines.push('');
+  }
+
+  lines.push('TIMELINE, BUDGET, TECH & RESPONSIBILITIES');
+  for (const d of data.details) {
+    if (d.badgeTone === 'tbc') {
+      lines.push(`  • ${d.label}: To be confirmed`);
+    } else if (d.badgeTone === 'agreed' || d.badgeTone === 'draft') {
+      lines.push(`  • ${d.label}: ${d.value} (${d.badgeText})`);
+    } else {
+      lines.push(`  • ${d.label}: ${d.value}`);
+    }
+  }
+  for (const c of data.constraints) {
+    lines.push(`  • Standard / Constraint: ${c}`);
+  }
+  for (const r of data.responsibilities) {
+    lines.push(`  • Responsibility: ${r}`);
+  }
+  lines.push('');
+
+  if (data.exclusions.length > 0) {
+    lines.push('EXPLICITLY OUT OF SCOPE');
+    data.exclusions.forEach((e) => lines.push(`  • ${e}`));
+    lines.push('');
+  }
+
+  if (data.openQuestions.length > 0) {
+    lines.push('OPEN QUESTIONS STILL NEEDING CONFIRMATION');
+    data.openQuestions.forEach((q, idx) => {
+      lines.push(`  ${idx + 1}. ${q.topic}: ${q.question}`);
+    });
+    lines.push('');
+  }
+
+  return lines.join('\n').trimEnd() + '\n';
+}
+
+export function exportBriefDocumentHtml(
+  brief: DraftBrief,
+  rawRequest: string,
+  baseline: BaselineSnapshot | null = null,
+  openQuestions: ClientQuestion[] = [],
+  options: { forWord?: boolean } = {}
+): string {
+  const forWord = Boolean(options.forWord);
+  const data = buildNormalizedBriefExport(brief, rawRequest, baseline, openQuestions);
+
+  const badgeColors = (tone: NormalizedBriefDetail['badgeTone']) => {
+    switch (tone) {
+      case 'agreed':
+        return 'background:#eff2ff;color:#2f44d0;border:1px solid #cad4ff;';
+      case 'draft':
+        return 'background:#eff2ff;color:#3b52e6;border:1px solid #cad4ff;';
+      case 'tbc':
+        return 'background:#f3f5f7;color:#525b6c;border:1px solid #d5dce4;';
+      case 'confirmed':
+        return 'background:#edf6f3;color:#034f46;border:1px solid #b3dcd0;';
+    }
+  };
+
+  const statusColors =
+    data.statusTone === 'agreed' || data.statusTone === 'ready'
+      ? 'background:#edf6f3;color:#034f46;border:1px solid #b3dcd0;'
+      : 'background:#fff9e3;color:#8f4109;border:1px solid #f3d27a;';
+
+  const renderBulletList = (items: string[]) =>
+    `<ul style="margin:6px 0 0 18px;padding:0;color:#191918;">${items
+      .map((item) => `<li style="margin-bottom:4px;">${escapeHtml(item)}</li>`)
+      .join('')}</ul>`;
+
+  const detailsRows = data.details
+    .map(
+      (d) => `
+      <tr>
+        <td style="padding:8px 10px;border-bottom:1px solid #ece8d8;width:34%;vertical-align:top;font-weight:600;color:#4a4942;font-size:13px;">${escapeHtml(d.label)}</td>
+        <td style="padding:8px 10px;border-bottom:1px solid #ece8d8;vertical-align:top;color:${d.badgeTone === 'tbc' ? '#525b6c' : '#191918'};font-style:${d.badgeTone === 'tbc' ? 'italic' : 'normal'};font-size:13.5px;">
+          ${escapeHtml(d.value)}
+          ${
+            d.badgeTone === 'agreed' || d.badgeTone === 'draft'
+              ? `<span style="display:inline-block;margin-left:6px;padding:1px 7px;border-radius:999px;font-size:11px;font-weight:700;${badgeColors(d.badgeTone)}">${escapeHtml(d.badgeText)}</span>`
+              : ''
+          }
+        </td>
+      </tr>`
+    )
+    .join('');
+
+  const extraRows = [
+    ...data.constraints.map((c) => ({ label: 'Standard / Constraint', value: c })),
+    ...data.responsibilities.map((r) => ({ label: 'Responsibility', value: r })),
+  ]
+    .map(
+      (row) => `
+      <tr>
+        <td style="padding:8px 10px;border-bottom:1px solid #ece8d8;width:34%;vertical-align:top;font-weight:600;color:#4a4942;font-size:13px;">${escapeHtml(row.label)}</td>
+        <td style="padding:8px 10px;border-bottom:1px solid #ece8d8;vertical-align:top;color:#191918;font-size:13.5px;">${escapeHtml(row.value)}</td>
+      </tr>`
+    )
+    .join('');
+
+  const htmlOpen = forWord
+    ? `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40">`
+    : `<html lang="en">`;
+
+  const wordConditional = forWord
+    ? `<!--[if gte mso 9]><xml><w:WordDocument><w:View>Print</w:View><w:Zoom>100</w:Zoom><w:DoNotOptimizeForBrowser/></w:WordDocument></xml><![endif]-->`
+    : '';
+
+  return `<!DOCTYPE html>
+${htmlOpen}
+<head>
+  <meta charset="utf-8" />
+  <title>${escapeHtml(data.title)}</title>
+  ${wordConditional}
+  <style>
+    @page { size: letter; margin: 0.7in 0.75in; }
+    body {
+      font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, Calibri, Arial, sans-serif;
+      color: #191918;
+      background: #ffffff;
+      margin: 0;
+      padding: ${forWord ? '0' : '28px 34px'};
+      line-height: 1.52;
+      font-size: 14px;
+    }
+    .doc-wrap { max-width: 780px; margin: 0 auto; }
+    h1 {
+      font-family: Georgia, 'Times New Roman', serif;
+      font-size: 25px;
+      line-height: 1.22;
+      margin: 0 0 10px 0;
+      color: #191918;
+    }
+    h2 {
+      font-size: 13px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: #034f46;
+      border-bottom: 1.5px solid #e3decb;
+      padding-bottom: 4px;
+      margin: 22px 0 10px 0;
+    }
+    h3 {
+      font-size: 13.5px;
+      color: #191918;
+      margin: 12px 0 4px 0;
+    }
+    p { margin: 0 0 10px 0; }
+    @media print {
+      body { padding: 0; }
+      .no-break { page-break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+  <div class="doc-wrap">
+    <div style="font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#034f46;margin-bottom:6px;">
+      BriefReady · Client-Verified Scope Brief
+    </div>
+    <h1>${escapeHtml(data.title)}</h1>
+    <div style="display:inline-block;padding:5px 11px;border-radius:6px;font-size:12.5px;font-weight:700;margin-bottom:14px;${statusColors}">
+      ${escapeHtml(data.statusLine)}
+    </div>
+
+    ${
+      data.overview
+        ? `<div class="no-break" style="background:#faf9f2;border:1px solid #e3decb;border-radius:8px;padding:12px 14px;margin-bottom:16px;">
+            <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:#757368;margin-bottom:4px;">Overview</div>
+            <p style="margin:0;color:#191918;">${escapeHtml(data.overview)}</p>
+          </div>`
+        : ''
+    }
+
+    <div class="no-break">
+      <h2>Scope &amp; Deliverables</h2>
+      ${data.deliverables.length > 0 ? `<h3>Deliverables</h3>${renderBulletList(data.deliverables)}` : ''}
+      ${data.features.length > 0 ? `<h3>Interactive Features</h3>${renderBulletList(data.features)}` : ''}
+      ${data.deliverables.length === 0 && data.features.length === 0 ? '<p style="color:#525b6c;font-style:italic;">To be confirmed</p>' : ''}
+    </div>
+
+    <div class="no-break">
+      <h2>Timeline, Budget, Tech &amp; Responsibilities</h2>
+      <table cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;border:1px solid #ece8d8;">
+        <tbody>
+          ${detailsRows}
+          ${extraRows}
+        </tbody>
+      </table>
+    </div>
+
+    ${
+      data.exclusions.length > 0
+        ? `<div class="no-break">
+            <h2>Explicitly Out of Scope</h2>
+            ${renderBulletList(data.exclusions)}
+          </div>`
+        : ''
+    }
+
+    ${
+      data.openQuestions.length > 0
+        ? `<div class="no-break">
+            <h2>Open Questions Still Needing Confirmation</h2>
+            <ol style="margin:6px 0 0 20px;padding:0;color:#191918;">
+              ${data.openQuestions
+                .map(
+                  (q) =>
+                    `<li style="margin-bottom:6px;"><strong>${escapeHtml(q.topic)}:</strong> ${escapeHtml(q.question)}</li>`
+                )
+                .join('')}
+            </ol>
+          </div>`
+        : ''
+    }
+
+    ${
+      data.rawRequest
+        ? `<div class="no-break" style="margin-top:24px;padding-top:12px;border-top:1px solid #e3decb;">
+            <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:#757368;margin-bottom:6px;">
+              Reference: Original Client Request
+            </div>
+            <div style="font-size:12.5px;color:#4a4942;background:#f6f4ea;border-left:3px solid #ccc5ae;padding:10px 12px;">
+              ${escapeHtml(data.rawRequest).replace(/\r?\n/g, '<br/>')}
+            </div>
+          </div>`
+        : ''
+    }
+  </div>
+</body>
+</html>`;
 }
 
 export function exportChecklistMarkdown(checklist: ChecklistItem[]): string {
@@ -227,6 +585,8 @@ export function exportFullPackageMarkdown(result: AnalysisResult): string {
     exportQuestionsMessage(result.questions, 'list'),
   ].join('\n');
 }
+
+export type BriefDownloadFormat = 'pdf' | 'doc' | 'txt' | 'md';
 
 export type ExportChannel =
   | 'gmail'

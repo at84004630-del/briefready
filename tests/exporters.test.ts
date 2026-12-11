@@ -6,7 +6,9 @@ import {
   buildFinalizedBriefBundle,
   buildQuestionsBundle,
   buildReplyBundle,
+  exportBriefDocumentHtml,
   exportBriefMarkdown,
+  exportBriefPlainText,
   parseRecipientMeta,
 } from '../src/engine/exporters';
 import type { BaselineSnapshot } from '../src/engine/types';
@@ -157,5 +159,26 @@ describe('Multi-Channel Finalized Exporters', () => {
     expect(md.indexOf('## Appendix: Original Client Request')).toBeGreaterThan(
       md.indexOf('## Explicitly Out of Scope')
     );
+
+    const txt = exportBriefPlainText(updatedBrief, res.rawRequest, null, res.questions);
+    expect(txt).toContain('PROJECT BRIEF — 5-PAGE MARKETING WEBSITE (DENTAL CLINIC)');
+    expect(txt).toContain('Signed off by AA');
+    expect(txt).not.toContain('##');
+    expect(txt).not.toContain('**');
+    expect(txt).not.toContain('Original Client Request');
+
+    const wordHtml = exportBriefDocumentHtml(updatedBrief, `${res.rawRequest} <script>alert(1)</script>`, null, res.questions, {
+      forWord: true,
+    });
+    expect(wordHtml).toContain('urn:schemas-microsoft-com:office:word');
+    expect(wordHtml).toContain('Signed off by AA');
+    expect(wordHtml).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
+    expect(wordHtml).not.toContain('<script>alert(1)</script>');
+
+    const printHtml = exportBriefDocumentHtml(updatedBrief, res.rawRequest, null, res.questions, {
+      forWord: false,
+    });
+    expect(printHtml).toContain('@media print');
+    expect(printHtml).toContain('5-Page Marketing Website (Dental Clinic)');
   });
 });

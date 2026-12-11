@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React from 'react';
 import {
   ChevronDown,
   Copy,
@@ -9,6 +9,7 @@ import {
   Send,
 } from 'lucide-react';
 import type { ChannelMessageBundle, ExportChannel } from '../engine/exporters';
+import { usePopoverMenu } from '../hooks/usePopoverMenu';
 import { copyToClipboard, dispatchChannelExport } from '../utils/browser';
 
 interface ChannelSendMenuProps {
@@ -35,43 +36,7 @@ export const ChannelSendMenu: React.FC<ChannelSendMenuProps> = ({
   disabled = false,
   onNotify,
 }) => {
-  const [open, setOpen] = useState(false);
-  const [alignRight, setAlignRight] = useState(true);
-  const wrapRef = useRef<HTMLDivElement>(null);
-  const triggerRef = useRef<HTMLButtonElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-
-    const handlePointerDown = (e: MouseEvent) => {
-      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
-        setOpen(false);
-      }
-    };
-
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        setOpen(false);
-        triggerRef.current?.focus();
-      }
-    };
-
-    document.addEventListener('mousedown', handlePointerDown);
-    document.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', handlePointerDown);
-      document.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [open]);
-
-  const handleToggle = () => {
-    if (!open && triggerRef.current) {
-      const rect = triggerRef.current.getBoundingClientRect();
-      setAlignRight(rect.right > window.innerWidth / 2);
-    }
-    setOpen((v) => !v);
-  };
+  const { open, setOpen, alignRight, wrapRef, triggerRef, toggle } = usePopoverMenu();
 
   const handleChannelClick = (channel: ExportChannel) => {
     setOpen(false);
@@ -96,7 +61,7 @@ export const ChannelSendMenu: React.FC<ChannelSendMenuProps> = ({
         aria-haspopup="menu"
         aria-expanded={open}
         disabled={disabled}
-        onClick={handleToggle}
+        onClick={toggle}
       >
         <Send size={12} />
         <span>{label}</span>

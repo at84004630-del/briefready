@@ -4,7 +4,6 @@ import {
   ChevronDown,
   ChevronUp,
   Copy,
-  Download,
   Lock,
   Pencil,
   Plus,
@@ -18,9 +17,15 @@ import type {
   BriefItem,
   ChecklistItem,
   Citation,
+  ClientQuestion,
   DraftBrief,
 } from '../engine/types';
-import { buildFinalizedBriefBundle, exportBriefMarkdown } from '../engine/exporters';
+import {
+  type BriefDownloadFormat,
+  buildFinalizedBriefBundle,
+  exportBriefPlainText,
+} from '../engine/exporters';
+import { BriefDownloadMenu } from './BriefDownloadMenu';
 import { ChannelSendMenu } from './ChannelSendMenu';
 
 interface BriefEditorProps {
@@ -28,6 +33,7 @@ interface BriefEditorProps {
   rawRequest: string;
   isBaselineLocked: boolean;
   baseline?: BaselineSnapshot | null;
+  questions?: ClientQuestion[];
   sourceMeta?: { sender?: string; subject?: string };
   checklistCount?: number;
   checklistDoneCount?: number;
@@ -37,7 +43,7 @@ interface BriefEditorProps {
   onCiteClick: (citation: Citation) => void;
   onCopy: (text: string, label: string) => void;
   onNotify?: (msg: string) => void;
-  onDownload: () => void;
+  onDownload: (format: BriefDownloadFormat) => void;
   onReset: () => void;
   onLockBaseline: () => void;
 }
@@ -82,6 +88,7 @@ export const BriefEditor: React.FC<BriefEditorProps> = ({
   rawRequest,
   isBaselineLocked,
   baseline = null,
+  questions = [],
   sourceMeta,
   checklistCount = 0,
   checklistDoneCount = 0,
@@ -201,9 +208,7 @@ export const BriefEditor: React.FC<BriefEditorProps> = ({
               <RotateCcw size={12} /> Reset
             </button>
           )}
-          <button type="button" className="btn btn-sm" onClick={onDownload}>
-            <Download size={12} /> Download .md
-          </button>
+          <BriefDownloadMenu onSelectFormat={onDownload} />
         </div>
 
         <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
@@ -222,10 +227,10 @@ export const BriefEditor: React.FC<BriefEditorProps> = ({
           <button
             type="button"
             className="btn btn-sm"
-            onClick={() => triggerCopy(exportBriefMarkdown(brief, rawRequest, baseline), 'md', 'Brief')}
+            onClick={() => triggerCopy(exportBriefPlainText(brief, rawRequest, baseline, questions), 'txt', 'Clean Brief')}
           >
-            {copiedKey === 'md' ? <Check size={12} /> : <Copy size={12} />}
-            {copiedKey === 'md' ? 'Copied!' : 'Copy Brief'}
+            {copiedKey === 'txt' ? <Check size={12} /> : <Copy size={12} />}
+            {copiedKey === 'txt' ? 'Copied!' : 'Copy Brief'}
           </button>
           <ChannelSendMenu
             label="Send Brief"

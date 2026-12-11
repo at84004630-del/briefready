@@ -642,7 +642,7 @@ export function applyClientSubmission(
     const updatedSummary =
       stillOpenCount === 0
         ? `${baseText} All key scope fields signed off (${submission.respondentName}).`.trim()
-        : `${baseText} ${stillOpenCount} item${stillOpenCount === 1 ? '' : 's'} remain "To be confirmed".`.trim();
+        : `${baseText} ${stillOpenCount} ${stillOpenCount === 1 ? 'item remains' : 'items remain'} "To be confirmed".`.trim();
     return {
       ...field,
       value: updatedSummary,
