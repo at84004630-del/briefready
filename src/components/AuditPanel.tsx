@@ -1,20 +1,27 @@
 import React, { useState } from 'react';
 import {
   AlertOctagon,
+  Check,
   ChevronDown,
   ChevronUp,
+  Mail,
   Quote,
+  RotateCcw,
   Sparkles,
 } from 'lucide-react';
 import type {
   AmbiguitySpread,
   AuditFinding,
+  BuilderDecisionResolution,
   Citation,
+  ClientQuestion,
   ContradictionItem,
   DecisionDimension,
+  DecisionDimensionKey,
   DomainPackKey,
   RequirementStatus,
 } from '../engine/types';
+import { DECISION_CARD_TEMPLATES } from '../engine/briefBuilder';
 import { DOMAIN_PACKS } from '../engine/lexicon';
 
 interface AuditPanelProps {
@@ -26,11 +33,23 @@ interface AuditPanelProps {
   engineMode: 'deterministic' | 'hybrid_verified';
   rejectedAiClaimsCount: number;
   highlightedFindingIds: string[];
+  builderResolutions: Partial<Record<DecisionDimensionKey, BuilderDecisionResolution>>;
+  questions: ClientQuestion[];
   onDomainChange: (domain: DomainPackKey) => void;
   onCiteClick: (citation: Citation) => void;
+  onResolveInline: (key: DecisionDimensionKey, label: string, value: string) => void;
+  onClearInline: (key: DecisionDimensionKey) => void;
+  onToggleQuestion: (key: DecisionDimensionKey) => void;
 }
 
 type StatusFilter = 'All' | RequirementStatus;
+
+const STATUS_PRIORITY: Record<RequirementStatus, number> = {
+  Missing: 0,
+  Unclear: 1,
+  OutOfScope: 2,
+  Confirmed: 3,
+};
 
 export const AuditPanel: React.FC<AuditPanelProps> = ({
   findings,
@@ -41,11 +60,17 @@ export const AuditPanel: React.FC<AuditPanelProps> = ({
   engineMode,
   rejectedAiClaimsCount,
   highlightedFindingIds,
+  builderResolutions,
+  questions,
   onDomainChange,
   onCiteClick,
+  onResolveInline,
+  onClearInline,
+  onToggleQuestion,
 }) => {
   const [filter, setFilter] = useState<StatusFilter>('All');
   const [showMatrix, setShowMatrix] = useState<boolean>(false);
+  const [showConfirmedDrawer, setShowConfirmedDrawer] = useState<boolean>(false);
 
   const counts = {
     All: findings.length,
@@ -55,22 +80,36 @@ export const AuditPanel: React.FC<AuditPanelProps> = ({
     OutOfScope: findings.filter((f) => f.status === 'OutOfScope').length,
   };
 
-  const STATUS_PRIORITY: Record<RequirementStatus, number> = {
-    Missing: 0,
-    Unclear: 1,
-    OutOfScope: 2,
-    Confirmed: 3,
-  };
-
   const settledCount = decisions.filter((d) => d.status === 'Confirmed').length;
+  const draftedCount = decisions.filter(
+    (d) => d.status !== 'Confirmed' && Boolean(builderResolutions[d.key])
+  ).length;
+  const remainingUnresolved = Math.max(0, decisions.length - settledCount - draftedCount);
 
-  const visibleFindings = (
-    filter === 'All' ? findings : findings.filter((f) => f.status === filter)
-  )
+  const sortedFindings = findings
     .slice()
     .sort((a, b) => STATUS_PRIORITY[a.status] - STATUS_PRIORITY[b.status]);
 
-  const renderStatusLabel = (status: RequirementStatus) => {
+  const hasNonConfirmed = counts.Missing + counts.Unclear + counts.OutOfScope > 0;
+  const actionableFindings = sortedFindings.filter((f) => f.status !== 'Confirmed');
+  const confirmedFindings = sortedFindings.filter((f) => f.status === 'Confirmed');
+
+  const visibleFindings =
+    filter === 'All'
+      ? hasNonConfirmed
+        ? actionableFindings
+        : sortedFindings
+      : sortedFindings.filter((f) => f.status === filter);
+
+  const renderStatusLabel = (status: RequirementStatus, isDrafted: boolean) => {
+    if (isDrafted) {
+      return (
+        <span className="status-label" style={{ color: 'var(--cobalt)' }}>
+          <span className="status-dot" style={{ background: 'var(--cobalt)' }} />
+          Builder Draft
+        </span>
+      );
+    }
     if (status === 'Confirmed') {
       return (
         <span className="status-label" style={{ color: 'var(--emerald)' }}>
@@ -106,22 +145,24 @@ export const AuditPanel: React.FC<AuditPanelProps> = ({
   if (findings.length === 0) {
     return (
       <div style={{ color: 'var(--ink-muted)', textAlign: 'center', padding: '2.5rem 1rem' }}>
-        Paste or upload a client request on the left to see what’s clear and what’s missing.
+        Paste or drop a client request on the left to see what’s clear and what’s missing.
       </div>
     );
   }
 
   const verdictHeadline =
-    ambiguitySpread.unsettledCount === 0
-      ? `Ready to quote — all ${decisions.length} key scope checks are answered.`
-      : ambiguitySpread.riskLevel === 'High'
-        ? `Wait before quoting — ${ambiguitySpread.unsettledCount} key scope checks need answers.`
-        : `Almost ready — ${ambiguitySpread.unsettledCount} scope check${ambiguitySpread.unsettledCount === 1 ? '' : 's'} still need confirmation.`;
+    remainingUnresolved === 0 && draftedCount === 0
+      ? `Ready to quote — all ${decisions.length} key scope checks are confirmed.`
+      : remainingUnresolved === 0
+        ? `${settledCount} of ${decisions.length} confirmed (${draftedCount} builder draft${draftedCount === 1 ? '' : 's'} queued for client sign-off).`
+        : ambiguitySpread.riskLevel === 'High'
+          ? `Wait before quoting — ${remainingUnresolved} of ${decisions.length} key scope checks still need answers.`
+          : `${settledCount} of ${decisions.length} checks confirmed — ${remainingUnresolved} still need client answers.`;
 
   const verdictClass =
-    ambiguitySpread.unsettledCount === 0
+    remainingUnresolved === 0 && draftedCount === 0
       ? 'is-ready'
-      : ambiguitySpread.riskLevel === 'High'
+      : remainingUnresolved > 0 && ambiguitySpread.riskLevel === 'High'
         ? 'is-risky'
         : '';
 
@@ -130,9 +171,94 @@ export const AuditPanel: React.FC<AuditPanelProps> = ({
       ? ['All', 'Missing', 'Unclear', 'OutOfScope', 'Confirmed']
       : ['All', 'Missing', 'Unclear', 'Confirmed'];
 
+  const renderFindingCard = (f: AuditFinding) => {
+    const isHl = highlightedFindingIds.includes(f.id);
+    const decKey = f.decisionKey;
+    const resolution = decKey ? builderResolutions[decKey] : undefined;
+    const isOpenGap = (f.status === 'Missing' || f.status === 'Unclear') && Boolean(decKey);
+    const matchingQ = decKey ? questions.find((q) => q.decisionKey === decKey) : undefined;
+    const presetOptions = decKey ? DECISION_CARD_TEMPLATES[decKey]?.options ?? [] : [];
+
+    return (
+      <article key={f.id} className={`finding-row ${isHl ? 'highlighted' : ''}`}>
+        <div className="finding-meta">
+          {renderStatusLabel(f.status, Boolean(isOpenGap && resolution))}
+          <span style={{ color: 'var(--ink-muted)' }}>· {f.category}</span>
+          {isOpenGap && resolution && (
+            <span className="badge badge-draft">Needs client sign-off</span>
+          )}
+        </div>
+        <h2 className="finding-title">{f.title}</h2>
+        <p className="finding-detail">{f.detail}</p>
+
+        {f.citation ? (
+          <button
+            type="button"
+            className="quote-link"
+            onClick={() => onCiteClick(f.citation!)}
+          >
+            <Quote size={10} />
+            <span>&ldquo;{f.citation.quote}&rdquo;</span>
+          </button>
+        ) : (
+          !resolution && <div className="not-stated">Not stated in message</div>
+        )}
+
+        {isOpenGap && decKey && (
+          <div className="inline-resolve-row">
+            {presetOptions.slice(0, 3).map((opt) => {
+              const isSelected = resolution?.value === opt.value;
+              return (
+                <button
+                  key={opt.label}
+                  type="button"
+                  className={`inline-chip ${isSelected ? 'active' : ''}`}
+                  onClick={() =>
+                    isSelected
+                      ? onClearInline(decKey)
+                      : onResolveInline(decKey, opt.label, opt.value)
+                  }
+                  title="Draft this answer into Brief and queue for client confirmation"
+                >
+                  {isSelected && <Check size={10} style={{ marginRight: 3, verticalAlign: 'middle' }} />}
+                  {opt.label}
+                </button>
+              );
+            })}
+
+            {matchingQ && (
+              <button
+                type="button"
+                className={`inline-chip ${matchingQ.included ? 'active' : ''}`}
+                style={
+                  matchingQ.included
+                    ? { background: 'var(--emerald)', borderColor: 'var(--emerald)', color: '#fff' }
+                    : undefined
+                }
+                onClick={() => onToggleQuestion(decKey)}
+              >
+                <Mail size={10} style={{ marginRight: 4, verticalAlign: 'middle' }} />
+                {matchingQ.included ? 'Ask Client ✓' : '+ Ask Client'}
+              </button>
+            )}
+
+            {resolution && (
+              <button
+                type="button"
+                className="text-link-btn"
+                onClick={() => onClearInline(decKey)}
+              >
+                <RotateCcw size={11} /> Undo
+              </button>
+            )}
+          </div>
+        )}
+      </article>
+    );
+  };
+
   return (
     <div>
-      {/* Calm 1-Paragraph Verdict Callout */}
       <div className={`verdict-callout ${verdictClass}`}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
           <div style={{ fontSize: '0.9rem', fontWeight: 700, color: 'var(--ink)' }}>
@@ -170,9 +296,9 @@ export const AuditPanel: React.FC<AuditPanelProps> = ({
           </div>
         </div>
 
-        {ambiguitySpread.unsettledCount > 0 && (
+        {remainingUnresolved > 0 && (
           <p style={{ margin: '0.32rem 0 0', fontSize: '0.8rem', color: 'var(--ink-secondary)' }}>
-            Without answers, this could mean anything from <strong>{ambiguitySpread.minimalInterpretation.toLowerCase()}</strong> up to <strong>{ambiguitySpread.maximalInterpretation.toLowerCase()}</strong>.
+            Without confirmation, this could mean anything from <strong>{ambiguitySpread.minimalInterpretation.toLowerCase()}</strong> up to <strong>{ambiguitySpread.maximalInterpretation.toLowerCase()}</strong>.
           </p>
         )}
 
@@ -183,7 +309,6 @@ export const AuditPanel: React.FC<AuditPanelProps> = ({
         )}
       </div>
 
-      {/* Contradictions (Only shown when real conflict exists) */}
       {contradictions.length > 0 && (
         <div className="clash-banner" role="alert">
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontWeight: 700, fontSize: '0.83rem', color: 'var(--rose-text)', marginBottom: '0.25rem' }}>
@@ -206,7 +331,6 @@ export const AuditPanel: React.FC<AuditPanelProps> = ({
         </div>
       )}
 
-      {/* Clean Filter Strip + Optional 9-Check Matrix Toggle */}
       <div className="filter-row">
         <div className="filter-pills">
           {filterTabs.map((tab) => (
@@ -232,55 +356,56 @@ export const AuditPanel: React.FC<AuditPanelProps> = ({
 
       {showMatrix && (
         <div className="decision-grid">
-          {decisions.map((d) => (
-            <div key={d.key} className="decision-cell">
-              <div className="decision-cell-head">
-                <span>{d.label}</span>
-                {d.status === 'Confirmed' ? (
-                  <span style={{ color: 'var(--emerald)' }}>✓</span>
-                ) : d.status === 'Unclear' ? (
-                  <span style={{ color: 'var(--amber-text)' }}>?</span>
-                ) : (
-                  <span style={{ color: 'var(--rose-text)' }}>—</span>
-                )}
+          {decisions.map((d) => {
+            const hasDraft = Boolean(builderResolutions[d.key]);
+            return (
+              <div key={d.key} className="decision-cell">
+                <div className="decision-cell-head">
+                  <span>{d.label}</span>
+                  {d.status === 'Confirmed' ? (
+                    <span style={{ color: 'var(--emerald)' }}>✓</span>
+                  ) : hasDraft ? (
+                    <span style={{ color: 'var(--cobalt)' }}>Draft</span>
+                  ) : d.status === 'Unclear' ? (
+                    <span style={{ color: 'var(--amber-text)' }}>?</span>
+                  ) : (
+                    <span style={{ color: 'var(--rose-text)' }}>—</span>
+                  )}
+                </div>
+                <div className="decision-cell-sub" title={d.summary}>
+                  {builderResolutions[d.key]?.label ?? (d.citation ? `"${d.citation.quote}"` : d.summary)}
+                </div>
               </div>
-              <div className="decision-cell-sub" title={d.summary}>
-                {d.citation ? `"${d.citation.quote}"` : d.summary}
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
 
-      {/* Clean Hairline-Separated Findings */}
       <div className="finding-list">
-        {visibleFindings.map((f) => {
-          const isHl = highlightedFindingIds.includes(f.id);
-          return (
-            <article key={f.id} className={`finding-row ${isHl ? 'highlighted' : ''}`}>
-              <div className="finding-meta">
-                {renderStatusLabel(f.status)}
-                <span style={{ color: 'var(--ink-muted)' }}>· {f.category}</span>
-              </div>
-              <h2 className="finding-title">{f.title}</h2>
-              <p className="finding-detail">{f.detail}</p>
-
-              {f.citation ? (
-                <button
-                  type="button"
-                  className="quote-link"
-                  onClick={() => onCiteClick(f.citation!)}
-                >
-                  <Quote size={10} />
-                  <span>&ldquo;{f.citation.quote}&rdquo;</span>
-                </button>
-              ) : (
-                <div className="not-stated">Not stated in message</div>
-              )}
-            </article>
-          );
-        })}
+        {visibleFindings.map(renderFindingCard)}
       </div>
+
+      {filter === 'All' && hasNonConfirmed && confirmedFindings.length > 0 && (
+        <div>
+          <button
+            type="button"
+            className="confirmed-drawer-btn"
+            onClick={() => setShowConfirmedDrawer((v) => !v)}
+          >
+            <span>Confirmed facts ({confirmedFindings.length})</span>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
+              {showConfirmedDrawer ? 'Hide' : 'Show'}
+              {showConfirmedDrawer ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+            </span>
+          </button>
+
+          {showConfirmedDrawer && (
+            <div className="finding-list" style={{ marginTop: '0.25rem' }}>
+              {confirmedFindings.map(renderFindingCard)}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 };

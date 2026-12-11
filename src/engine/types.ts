@@ -82,6 +82,13 @@ export interface BriefItem {
   source: 'parsed' | 'manual' | 'client_card';
 }
 
+export interface BuilderDecisionResolution {
+  decisionKey: DecisionDimensionKey;
+  label: string;
+  value: string;
+  resolvedAt: string;
+}
+
 export interface BriefField {
   key:
     | 'projectSummary'
@@ -96,6 +103,7 @@ export interface BriefField {
   isTbc: boolean;
   citations: Citation[];
   edited: boolean;
+  draftByBuilder?: boolean;
   signedOffBy?: string;
   signedOffAt?: string;
 }

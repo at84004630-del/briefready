@@ -7,8 +7,60 @@ import {
   Lock,
   ShieldAlert,
 } from 'lucide-react';
-import type { BaselineSnapshot, ScopeDiffResult } from '../engine/types';
+import type { BaselineSnapshot, ScopeDiffItem, ScopeDiffResult } from '../engine/types';
 import { diffAgainstBaseline } from '../engine/riskAndDiff';
+
+function renderHighlightedFollowUp(text: string, items: ScopeDiffItem[]): React.ReactNode {
+  if (!text.trim() || items.length === 0) return text;
+  const lower = text.toLowerCase();
+  const spans: Array<{ start: number; end: number; item: ScopeDiffItem }> = [];
+
+  for (const item of items) {
+    const q = item.phrase.trim();
+    if (!q) continue;
+    const idx = lower.indexOf(q.toLowerCase());
+    if (idx !== -1) {
+      spans.push({ start: idx, end: idx + q.length, item });
+    }
+  }
+
+  if (spans.length === 0) return text;
+  spans.sort((a, b) => a.start - b.start || b.end - a.end);
+
+  const nonOverlapping: typeof spans = [];
+  let cursor = 0;
+  for (const s of spans) {
+    if (s.start >= cursor) {
+      nonOverlapping.push(s);
+      cursor = s.end;
+    }
+  }
+
+  const out: React.ReactNode[] = [];
+  let pos = 0;
+  for (const s of nonOverlapping) {
+    if (s.start > pos) out.push(text.slice(pos, s.start));
+    const cls =
+      s.item.tier === 'InScopeClarification'
+        ? 'hl-span hl-confirmed'
+        : s.item.tier === 'BoundaryCheck'
+          ? 'hl-span hl-unclear'
+          : 'hl-span';
+    const extraStyle =
+      s.item.tier === 'MaterialChangeOrder'
+        ? { background: 'var(--rose-bg)', borderBottom: '2px solid var(--rose-text)', color: 'var(--rose-text)' }
+        : undefined;
+
+    out.push(
+      <mark key={`${s.start}-${s.item.id}`} className={cls} style={extraStyle} title={`${s.item.tierLabel}: ${s.item.reason}`}>
+        {text.slice(s.start, s.end)}
+      </mark>
+    );
+    pos = s.end;
+  }
+  if (pos < text.length) out.push(text.slice(pos));
+  return out;
+}
 
 interface ScopeCreepPanelProps {
   baseline: BaselineSnapshot | null;
@@ -123,6 +175,15 @@ export const ScopeCreepPanel: React.FC<ScopeCreepPanelProps> = ({
 
       {diffResult && (
         <>
+          {diffResult.items.length > 0 && followUpMsg.trim() && (
+            <div className="verbatim-box" style={{ marginBottom: '0.85rem' }}>
+              <div className="verbatim-head">
+                <span>Detected Phrases in Client Follow-up</span>
+              </div>
+              <div className="verbatim-body">{renderHighlightedFollowUp(followUpMsg, diffResult.items)}</div>
+            </div>
+          )}
+
           <div style={{ display: 'flex', gap: '0.45rem', flexWrap: 'wrap', marginBottom: '0.75rem' }}>
             <span className="badge badge-confirmed">
               {diffResult.clarificationCount} In-Scope Clarification

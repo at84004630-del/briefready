@@ -325,6 +325,20 @@ select {
   }
 }
 
+@media (min-width: 961px) {
+  .sheet.sheet-sticky {
+    position: sticky;
+    top: 4.5rem;
+    max-height: calc(100vh - 5.4rem);
+    overflow-y: auto;
+  }
+}
+
+.sheet.is-drag-over {
+  border-color: var(--emerald);
+  box-shadow: 0 0 0 3px rgba(3, 79, 70, 0.14);
+}
+
 .sheet {
   background: var(--surface);
   border: 1px solid var(--border);
@@ -531,6 +545,17 @@ select {
   background: #e5f5ef;
   color: #05443b;
   border-bottom: 1.5px solid #4fa998;
+}
+
+.hl-confirmed.is-soft {
+  background: transparent;
+  color: inherit;
+  border-bottom: 1.5px dotted #6db7a8;
+  padding-inline: 0.06rem;
+}
+
+.hl-confirmed.is-soft.hl-active {
+  background: #e5f5ef;
 }
 
 .hl-unclear {
@@ -748,9 +773,9 @@ select {
   border: none;
   background: var(--surface-soft);
   color: var(--ink-secondary);
-  font-family: var(--font-mono);
-  font-size: 0.72rem;
-  padding: 0.16rem 0.5rem;
+  font-size: 0.77rem;
+  font-style: italic;
+  padding: 0.16rem 0.54rem;
   border-radius: 6px;
   cursor: pointer;
 }
@@ -802,6 +827,12 @@ select {
 .badge-cobalt {
   background: var(--cobalt-soft);
   color: var(--cobalt);
+}
+
+.badge-draft {
+  background: #eff2ff;
+  color: #3b52e6;
+  border: 1px dashed #93a4ff;
 }
 
 /* 9-Point Compact Decision Matrix */
@@ -877,6 +908,7 @@ select {
   font-size: 0.89rem;
   color: var(--ink);
   background: transparent;
+  resize: none;
   transition: border-color 0.14s ease, background-color 0.14s ease;
 }
 
@@ -1097,11 +1129,103 @@ dialog.editorial-dialog::backdrop {
 }
 
 .dialog-body {
-  padding: 1.1rem 1.25rem;
+  padding: 1.15rem 1.35rem;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 0.85rem;
+}
+
+.inline-resolve-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.32rem;
+  margin-top: 0.5rem;
+}
+
+.inline-chip {
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--ink-secondary);
+  border-radius: 999px;
+  padding: 0.2rem 0.62rem;
+  font-size: 0.72rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.12s ease, background-color 0.12s ease;
+}
+
+.inline-chip:hover {
+  border-color: var(--cobalt);
+  background: var(--cobalt-soft);
+  color: var(--cobalt-hover);
+}
+
+.inline-chip.active {
+  background: var(--cobalt);
+  border-color: var(--cobalt);
+  color: #ffffff;
+}
+
+.confirmed-drawer-btn {
+  width: 100%;
+  border: 1px dashed var(--border-strong);
+  background: var(--surface-soft);
+  color: var(--ink-secondary);
+  border-radius: 12px;
+  padding: 0.58rem 0.85rem;
+  font-size: 0.79rem;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  cursor: pointer;
+  margin-top: 0.75rem;
+}
+
+.confirmed-drawer-btn:hover {
+  background: var(--surface-tint);
+  color: var(--ink);
+}
+
+.stepper-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+  padding: 0.65rem 1.35rem;
+  background: var(--surface-soft);
+  border-bottom: 1px solid var(--hairline);
+}
+
+.step-pill {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--ink-muted);
+  border-radius: 999px;
+  min-width: 28px;
+  height: 26px;
+  padding: 0 0.55rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+}
+
+.step-pill.current {
+  border-color: var(--cobalt);
+  background: var(--cobalt);
+  color: #ffffff;
+}
+
+.step-pill.done {
+  border-color: var(--emerald-border);
+  background: var(--emerald-soft);
+  color: var(--emerald);
 }
 
 .dialog-foot {

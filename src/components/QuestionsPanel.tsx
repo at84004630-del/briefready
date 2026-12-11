@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Check, Copy, ExternalLink, Mail, Plus, Quote, Send, Trash2 } from 'lucide-react';
+import { Check, ChevronDown, ChevronUp, Copy, ExternalLink, Mail, Plus, Quote, Send, Trash2 } from 'lucide-react';
 import type { Citation, ClientQuestion } from '../engine/types';
 import { exportMailtoUri, exportQuestionsMessage } from '../engine/exporters';
 
@@ -25,6 +25,7 @@ export const QuestionsPanel: React.FC<QuestionsPanelProps> = ({
   const [newTopic, setNewTopic] = useState('');
   const [newQuestion, setNewQuestion] = useState('');
   const [copiedMode, setCopiedMode] = useState<'email' | 'list' | null>(null);
+  const [showEmailPreview, setShowEmailPreview] = useState(false);
 
   if (questions.length === 0) {
     return (
@@ -105,9 +106,25 @@ export const QuestionsPanel: React.FC<QuestionsPanelProps> = ({
       </div>
 
       <div className="filter-row">
-        <span style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--ink-secondary)' }}>
-          {includedCount} of {questions.length} selected
-        </span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+          <span style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--ink-secondary)' }}>
+            {includedCount} of {questions.length} selected
+          </span>
+          <button
+            type="button"
+            className="text-link-btn"
+            onClick={() => onChange(questions.map((q) => ({ ...q, included: q.priority === 'P1' })))}
+          >
+            Must Ask only
+          </button>
+          <button
+            type="button"
+            className="text-link-btn"
+            onClick={() => onChange(questions.map((q) => ({ ...q, included: true })))}
+          >
+            Select all
+          </button>
+        </div>
         <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
           <a
             href={exportMailtoUri(questions, briefTitle)}
@@ -242,11 +259,24 @@ export const QuestionsPanel: React.FC<QuestionsPanelProps> = ({
         </button>
       </div>
 
-      <div className="preview-box">
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <span className="doc-label">Ready-to-Send Email Preview</span>
-        </div>
-        <pre className="preview-pre">{emailPreview}</pre>
+      <div style={{ marginTop: '0.75rem' }}>
+        <button
+          type="button"
+          className="confirmed-drawer-btn"
+          style={{ marginTop: 0 }}
+          onClick={() => setShowEmailPreview((v) => !v)}
+        >
+          <span>Ready-to-Send Email Preview ({includedCount} items)</span>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
+            {showEmailPreview ? 'Hide' : 'Preview'}
+            {showEmailPreview ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+          </span>
+        </button>
+        {showEmailPreview && (
+          <div className="preview-box" style={{ marginTop: '0.5rem' }}>
+            <pre className="preview-pre">{emailPreview}</pre>
+          </div>
+        )}
       </div>
     </div>
   );

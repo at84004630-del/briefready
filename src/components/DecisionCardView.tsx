@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Calendar, CheckCircle2, ShieldCheck, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Calendar, Check, CheckCircle2, ShieldCheck, X } from 'lucide-react';
 import type {
   ClientAnswerEntry,
   ClientSubmission,
@@ -24,16 +24,23 @@ export const DecisionCardView: React.FC<DecisionCardViewProps> = ({
 }) => {
   const { dialogRef, handlePointerDown, handlePointerUp } = useModalDialog(open, onClose);
 
-  const [respondentName, setRespondentName] = useState('Client Stakeholder');
+  const [respondentName, setRespondentName] = useState('');
+  const [currentStep, setCurrentStep] = useState(0);
   const [answersMap, setAnswersMap] = useState<
     Record<string, { selectedValue: string; note: string }>
   >({});
 
   useEffect(() => {
     if (open) {
+      setRespondentName('');
+      setCurrentStep(0);
       setAnswersMap({});
     }
   }, [open, questions.length]);
+
+  const totalSteps = questions.length;
+  const isSignOffStep = currentStep >= totalSteps;
+  const activeQuestion = !isSignOffStep ? questions[currentStep] : undefined;
 
   const setAnswer = (qId: string, selectedValue: string) => {
     setAnswersMap((prev) => ({
@@ -49,10 +56,46 @@ export const DecisionCardView: React.FC<DecisionCardViewProps> = ({
     }));
   };
 
-  const answeredCount = questions.filter((q) => (answersMap[q.id]?.selectedValue ?? '').trim().length > 0).length;
+  const answeredCount = questions.filter(
+    (q) => (answersMap[q.id]?.selectedValue ?? '').trim().length > 0
+  ).length;
+
+  useEffect(() => {
+    if (!open || isSignOffStep || !activeQuestion) return;
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName ?? '';
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') {
+        return;
+      }
+
+      if (/^[1-9]$/.test(e.key)) {
+        const optionIdx = Number(e.key) - 1;
+        const opt = activeQuestion.options[optionIdx];
+        if (opt) {
+          e.preventDefault();
+          setAnswer(activeQuestion.id, opt.value);
+        }
+        return;
+      }
+
+      if (e.key === 'Enter' && tag !== 'BUTTON' && tag !== 'A') {
+        e.preventDefault();
+        setCurrentStep((prev) => Math.min(totalSteps, prev + 1));
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [open, isSignOffStep, activeQuestion, totalSteps]);
 
   const handleConfirmSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    const trimmedName = respondentName.trim();
+    if (!trimmedName) return;
+
     const entries: ClientAnswerEntry[] = [];
     for (const q of questions) {
       const entry = answersMap[q.id];
@@ -69,12 +112,15 @@ export const DecisionCardView: React.FC<DecisionCardViewProps> = ({
     }
 
     onSubmit({
-      respondentName: respondentName.trim() || 'Client Stakeholder',
+      respondentName: trimmedName,
       submittedAt: new Date().toLocaleString(),
       answers: entries,
     });
     onClose();
   };
+
+  const canLockBaseline =
+    respondentName.trim().length > 0 && (questions.length === 0 || answeredCount > 0);
 
   return (
     <dialog
@@ -88,13 +134,13 @@ export const DecisionCardView: React.FC<DecisionCardViewProps> = ({
       <div className="dialog-head">
         <div>
           <span className="badge badge-cobalt" style={{ marginBottom: '0.3rem' }}>
-            60-Second Interactive Client Decision Card
+            60-Second Client Decision Card
           </span>
           <h1 id="decision-card-title" className="dialog-title">
             {briefTitle}
           </h1>
           <div style={{ fontSize: '0.8rem', color: 'var(--ink-muted)' }}>
-            Tap your choices below to flip &ldquo;To be confirmed&rdquo; items into a locked v1 baseline
+            One decision at a time — tap a choice or press keys 1–3, then sign off to lock v1.
           </div>
         </div>
         <button type="button" className="btn btn-sm btn-ghost" onClick={onClose} aria-label="Close Decision Card">
@@ -102,41 +148,51 @@ export const DecisionCardView: React.FC<DecisionCardViewProps> = ({
         </button>
       </div>
 
+      {questions.length > 0 && (
+        <div className="stepper-bar" role="navigation" aria-label="Decision steps">
+          {questions.map((q, idx) => {
+            const isCurrent = currentStep === idx;
+            const isDone = (answersMap[q.id]?.selectedValue ?? '').trim().length > 0;
+            return (
+              <button
+                key={q.id}
+                type="button"
+                className={`step-pill ${isCurrent ? 'current' : isDone ? 'done' : ''}`}
+                onClick={() => setCurrentStep(idx)}
+                aria-current={isCurrent ? 'step' : undefined}
+                title={q.topic}
+              >
+                {isDone && !isCurrent ? <Check size={11} /> : null}
+                <span>{idx + 1}</span>
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            className={`step-pill ${isSignOffStep ? 'current' : ''}`}
+            onClick={() => setCurrentStep(totalSteps)}
+            aria-current={isSignOffStep ? 'step' : undefined}
+          >
+            Sign Off
+          </button>
+          <span style={{ marginLeft: 'auto', fontSize: '0.74rem', fontWeight: 600, color: 'var(--ink-muted)' }}>
+            {isSignOffStep
+              ? 'Final Sign-Off'
+              : `Question ${currentStep + 1} of ${totalSteps}`}
+          </span>
+        </div>
+      )}
+
       <form onSubmit={handleConfirmSubmit} style={{ display: 'contents' }}>
         <div className="dialog-body">
-          <div className="verdict-callout is-ready" style={{ marginBottom: 0 }}>
-            <label
-              htmlFor="client-respondent-name"
-              style={{ fontSize: '0.78rem', fontWeight: 700, display: 'block', marginBottom: '0.28rem', color: 'var(--emerald)' }}
-            >
-              Your Name (Recorded on Locked Brief Baseline)
-            </label>
-            <input
-              id="client-respondent-name"
-              type="text"
-              required
-              autoFocus
-              value={respondentName}
-              onChange={(e) => setRespondentName(e.target.value)}
-              className="field-input"
-              style={{ width: '100%' }}
-              placeholder="e.g., Alex Rivera (Founder)"
-            />
-          </div>
-
-          {questions.length === 0 ? (
-            <div style={{ textAlign: 'center', padding: '1.5rem', color: 'var(--emerald)', fontWeight: 600 }}>
-              <CheckCircle2 size={24} style={{ marginBottom: '0.35rem' }} />
-              <div>All 9 key decisions are already confirmed!</div>
-            </div>
-          ) : (
-            questions.map((q, idx) => {
-              const current = answersMap[q.id]?.selectedValue ?? '';
+          {!isSignOffStep && activeQuestion ? (
+            (() => {
+              const current = answersMap[activeQuestion.id]?.selectedValue ?? '';
               return (
-                <div key={q.id} className="doc-block">
+                <div key={activeQuestion.id} className="doc-block" style={{ marginBottom: 0 }}>
                   <div className="doc-block-head">
                     <span className="doc-label">
-                      {idx + 1}. {q.topic}
+                      {currentStep + 1}. {activeQuestion.topic}
                     </span>
                     {current ? (
                       <span className="badge badge-confirmed">Selected</span>
@@ -145,90 +201,216 @@ export const DecisionCardView: React.FC<DecisionCardViewProps> = ({
                     )}
                   </div>
 
-                  <div style={{ fontSize: '0.88rem', fontWeight: 600, color: 'var(--ink)' }}>
-                    {q.prompt}
+                  <div style={{ fontSize: '0.98rem', fontWeight: 600, color: 'var(--ink)', lineHeight: 1.4 }}>
+                    {activeQuestion.prompt}
                   </div>
 
-                  {q.triggeredByQuote && (
-                    <div style={{ fontSize: '0.76rem', color: 'var(--amber-text)', marginTop: '0.2rem' }}>
-                      Triggered by your phrase: &ldquo;{q.triggeredByQuote}&rdquo;
+                  {activeQuestion.triggeredByQuote && (
+                    <div style={{ fontSize: '0.78rem', color: 'var(--amber-text)', marginTop: '0.28rem' }}>
+                      Triggered by your phrase: &ldquo;{activeQuestion.triggeredByQuote}&rdquo;
                     </div>
                   )}
 
-                  <div className="chip-grid">
-                    {q.options.map((opt) => {
+                  <div
+                    className="chip-grid"
+                    role="radiogroup"
+                    aria-label={activeQuestion.topic}
+                    style={{ marginTop: '0.7rem' }}
+                  >
+                    {activeQuestion.options.map((opt, optIdx) => {
                       const isSelected = current === opt.value;
                       return (
                         <button
                           key={opt.label}
                           type="button"
+                          role="radio"
+                          aria-checked={isSelected}
                           className={`choice-chip ${isSelected ? 'selected' : ''}`}
-                          onClick={() => setAnswer(q.id, opt.value)}
+                          onClick={() => setAnswer(activeQuestion.id, opt.value)}
                         >
-                          <div>{opt.label}</div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                            {optIdx < 9 && (
+                              <span style={{ fontSize: '0.68rem', opacity: 0.65 }}>[{optIdx + 1}]</span>
+                            )}
+                            <span>{opt.label}</span>
+                          </div>
                           {opt.hint && (
-                            <div style={{ fontSize: '0.69rem', opacity: 0.78 }}>{opt.hint}</div>
+                            <div style={{ fontSize: '0.7rem', opacity: 0.8, marginTop: '0.12rem' }}>
+                              {opt.hint}
+                            </div>
                           )}
                         </button>
                       );
                     })}
                   </div>
 
-                  {q.inputType === 'date' && (
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginTop: '0.55rem' }}>
-                      <label htmlFor={`date-pick-${q.id}`} style={{ fontSize: '0.77rem', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>
+                  {activeQuestion.inputType === 'date' && (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginTop: '0.65rem' }}>
+                      <label
+                        htmlFor={`date-pick-${activeQuestion.id}`}
+                        style={{ fontSize: '0.77rem', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}
+                      >
                         <Calendar size={13} /> Or pick exact launch date:
                       </label>
                       <input
-                        id={`date-pick-${q.id}`}
+                        id={`date-pick-${activeQuestion.id}`}
                         type="date"
                         value={/^\d{4}-\d{2}-\d{2}$/.test(current) ? current : ''}
-                        onChange={(e) => setAnswer(q.id, `Target launch date: ${e.target.value}`)}
+                        onChange={(e) => setAnswer(activeQuestion.id, `Target launch date: ${e.target.value}`)}
                         className="field-input"
                         style={{ maxWidth: 185 }}
                       />
                     </div>
                   )}
 
-                  <div style={{ marginTop: '0.5rem' }}>
-                    <label htmlFor={`note-${q.id}`} className="visually-hidden">
-                      Optional note or reference URL for {q.topic}
+                  <div style={{ marginTop: '0.65rem' }}>
+                    <label htmlFor={`note-${activeQuestion.id}`} className="visually-hidden">
+                      Optional note or reference URL for {activeQuestion.topic}
                     </label>
                     <input
-                      id={`note-${q.id}`}
+                      id={`note-${activeQuestion.id}`}
                       type="text"
                       placeholder="Optional note or reference link..."
-                      value={answersMap[q.id]?.note ?? ''}
-                      onChange={(e) => setNote(q.id, e.target.value)}
+                      value={answersMap[activeQuestion.id]?.note ?? ''}
+                      onChange={(e) => setNote(activeQuestion.id, e.target.value)}
                       className="field-input"
                       style={{ width: '100%' }}
                     />
                   </div>
 
-                  <div style={{ fontSize: '0.72rem', color: 'var(--ink-muted)', marginTop: '0.4rem' }}>
-                    Scope boundary: {q.scopeDisclaimer}
+                  <div style={{ fontSize: '0.73rem', color: 'var(--ink-muted)', marginTop: '0.5rem' }}>
+                    Scope boundary: {activeQuestion.scopeDisclaimer}
                   </div>
                 </div>
               );
-            })
+            })()
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+              {questions.length === 0 ? (
+                <div style={{ textAlign: 'center', padding: '1rem', color: 'var(--emerald)', fontWeight: 600 }}>
+                  <CheckCircle2 size={24} style={{ marginBottom: '0.35rem' }} />
+                  <div>All key decisions are already confirmed! Enter your name below to lock v1.</div>
+                </div>
+              ) : (
+                <div className="doc-block" style={{ marginBottom: 0 }}>
+                  <div className="doc-block-head">
+                    <span className="doc-label">Sign-Off Receipt Summary</span>
+                    <span className="badge badge-confirmed">
+                      {answeredCount} of {questions.length} selected
+                    </span>
+                  </div>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem', marginTop: '0.35rem' }}>
+                    {questions.map((q, idx) => {
+                      const entry = answersMap[q.id];
+                      const val = entry?.selectedValue.trim();
+                      return (
+                        <div
+                          key={q.id}
+                          style={{
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'baseline',
+                            gap: '0.6rem',
+                            fontSize: '0.8rem',
+                            paddingBottom: '0.35rem',
+                            borderBottom: '1px solid var(--hairline)',
+                          }}
+                        >
+                          <button
+                            type="button"
+                            className="text-link-btn"
+                            style={{ padding: 0, textAlign: 'left', fontWeight: 600, color: 'var(--ink)' }}
+                            onClick={() => setCurrentStep(idx)}
+                          >
+                            {idx + 1}. {q.topic}
+                          </button>
+                          <span style={{ color: val ? 'var(--emerald)' : 'var(--slate-text)', fontStyle: val ? 'normal' : 'italic', textAlign: 'right' }}>
+                            {val || 'Skipped (Keep TBC)'}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              <div className="verdict-callout is-ready" style={{ marginBottom: 0 }}>
+                <label
+                  htmlFor="client-respondent-name"
+                  style={{ fontSize: '0.8rem', fontWeight: 700, display: 'block', marginBottom: '0.32rem', color: 'var(--emerald)' }}
+                >
+                  Your Name (Required to Lock Brief v1 Baseline)
+                </label>
+                <input
+                  id="client-respondent-name"
+                  type="text"
+                  required
+                  autoFocus
+                  value={respondentName}
+                  onChange={(e) => setRespondentName(e.target.value)}
+                  className="field-input"
+                  style={{ width: '100%' }}
+                  placeholder="Enter your full name (e.g., Priya Nair)"
+                />
+                {!canLockBaseline && (
+                  <div style={{ fontSize: '0.73rem', color: 'var(--ink-secondary)', marginTop: '0.35rem' }}>
+                    {questions.length > 0 && answeredCount === 0
+                      ? 'Select at least 1 decision above before locking v1.'
+                      : 'Enter your full name to record sign-off.'}
+                  </div>
+                )}
+              </div>
+            </div>
           )}
         </div>
 
         <div className="dialog-foot">
           <span style={{ fontSize: '0.79rem', fontWeight: 600, color: 'var(--ink-secondary)' }}>
-            {answeredCount} of {questions.length} decision(s) selected
+            {answeredCount} of {questions.length} decision{questions.length === 1 ? '' : 's'} selected
           </span>
-          <div style={{ display: 'flex', gap: '0.5rem' }}>
-            <button type="button" className="btn btn-sm" onClick={onClose}>
-              Cancel
-            </button>
-            <button
-              type="submit"
-              className="btn btn-sm btn-emerald"
-              disabled={questions.length > 0 && answeredCount === 0}
-            >
-              <ShieldCheck size={14} /> Confirm &amp; Update Brief + Lock v1
-            </button>
+          <div style={{ display: 'flex', gap: '0.45rem', flexWrap: 'wrap' }}>
+            {currentStep > 0 && (
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => setCurrentStep((prev) => Math.max(0, prev - 1))}
+              >
+                <ArrowLeft size={13} /> Back
+              </button>
+            )}
+
+            {!isSignOffStep ? (
+              <>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-ghost"
+                  onClick={() => setCurrentStep((prev) => Math.min(totalSteps, prev + 1))}
+                >
+                  Skip (Keep TBC)
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-cobalt"
+                  onClick={() => setCurrentStep((prev) => Math.min(totalSteps, prev + 1))}
+                >
+                  {currentStep + 1 >= totalSteps ? 'Review & Sign Off' : 'Next'}
+                  <ArrowRight size={13} />
+                </button>
+              </>
+            ) : (
+              <>
+                <button type="button" className="btn btn-sm" onClick={onClose}>
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="btn btn-sm btn-emerald"
+                  disabled={!canLockBaseline}
+                >
+                  <ShieldCheck size={14} /> Confirm &amp; Update Brief + Lock v1
+                </button>
+              </>
+            )}
           </div>
         </div>
       </form>

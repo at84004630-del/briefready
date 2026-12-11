@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { analyzeProjectRequest, buildHighlightSpans } from '../engine/analyzer';
 import {
+  applyBuilderResolutionsToBrief,
   applyClientSubmission,
   buildDecisionCardQuestions,
+  DECISION_CARD_TEMPLATES,
 } from '../engine/briefBuilder';
 import {
   exportFullPackageMarkdown,
@@ -10,13 +12,16 @@ import {
 } from '../engine/exporters';
 import { analyzeWithHybridCascade, type HybridConfig } from '../engine/hybridClient';
 import { SAMPLE_REQUESTS } from '../engine/samples';
+import { parseInboundPayload } from '../engine/sanitizer';
 import type {
   AnalysisResult,
   BaselineSnapshot,
+  BuilderDecisionResolution,
   ChecklistItem,
   Citation,
   ClientQuestion,
   ClientSubmission,
+  DecisionDimensionKey,
   DomainPackKey,
   DraftBrief,
   HighlightSpan,
@@ -38,6 +43,7 @@ interface PersistedWorkspace {
   editedBrief?: DraftBrief;
   editedChecklist?: ChecklistItem[];
   editedQuestions?: ClientQuestion[];
+  builderResolutions?: Partial<Record<DecisionDimensionKey, BuilderDecisionResolution>>;
   baseline?: BaselineSnapshot | null;
   webhookUrl?: string;
 }
@@ -67,6 +73,7 @@ function loadPersistedWorkspace(): PersistedWorkspace {
           editedBrief: parsed.editedBrief,
           editedChecklist: parsed.editedChecklist,
           editedQuestions: parsed.editedQuestions,
+          builderResolutions: parsed.builderResolutions ?? {},
           baseline: parsed.baseline ?? null,
           webhookUrl: parsed.webhookUrl ?? '',
         };
@@ -79,6 +86,7 @@ function loadPersistedWorkspace(): PersistedWorkspace {
   return {
     rawRequest: SAMPLE_REQUESTS[0].text,
     sourceChannel: 'manual',
+    builderResolutions: {},
     baseline: null,
     webhookUrl: '',
   };
@@ -162,6 +170,9 @@ export function useBriefWorkspace() {
   const [editedQuestions, setEditedQuestions] = useState<ClientQuestion[]>(
     initial.editedQuestions ?? deterministicAnalysis.questions
   );
+  const [builderResolutions, setBuilderResolutions] = useState<
+    Partial<Record<DecisionDimensionKey, BuilderDecisionResolution>>
+  >(initial.builderResolutions ?? {});
   const [baseline, setBaseline] = useState<BaselineSnapshot | null>(initial.baseline ?? null);
   const [isInitialMount, setIsInitialMount] = useState(true);
 
@@ -208,7 +219,9 @@ export function useBriefWorkspace() {
       return;
     }
 
-    setEditedBrief((prev) => mergeBriefPreservingEdits(prev, analysis.brief));
+    setEditedBrief((prev) =>
+      applyBuilderResolutionsToBrief(mergeBriefPreservingEdits(prev, analysis.brief), builderResolutions)
+    );
     setEditedChecklist((prev) => mergeChecklistPreservingEdits(prev, analysis.checklist));
     setEditedQuestions(analysis.questions);
     setActiveCitationQuote(null);
@@ -227,6 +240,7 @@ export function useBriefWorkspace() {
         editedBrief,
         editedChecklist,
         editedQuestions,
+        builderResolutions,
         baseline,
         webhookUrl,
       };
@@ -242,6 +256,7 @@ export function useBriefWorkspace() {
     editedBrief,
     editedChecklist,
     editedQuestions,
+    builderResolutions,
     baseline,
     webhookUrl,
   ]);
@@ -286,6 +301,7 @@ export function useBriefWorkspace() {
     setDomainOverride(sample.domain);
     setSourceChannel('manual');
     setSourceMeta({});
+    setBuilderResolutions({});
     setEditedBrief(EMPTY_BRIEF);
     setEditedChecklist([]);
     setRawRequest(sample.text);
@@ -294,14 +310,89 @@ export function useBriefWorkspace() {
   const handleClearRequest = () => {
     setSourceChannel('manual');
     setSourceMeta({});
+    setBuilderResolutions({});
     setRawRequest('');
   };
 
   const handleResetEdits = () => {
+    setBuilderResolutions({});
     setEditedBrief(analysis.brief);
     setEditedChecklist(analysis.checklist);
     setEditedQuestions(analysis.questions);
     showToast('Reset brief, checklist, and questions');
+  };
+
+  const resolveDecisionInline = (
+    decisionKey: DecisionDimensionKey,
+    label: string,
+    value: string
+  ) => {
+    const entry: BuilderDecisionResolution = {
+      decisionKey,
+      label,
+      value,
+      resolvedAt: new Date().toLocaleTimeString(),
+    };
+    const nextResolutions = { ...builderResolutions, [decisionKey]: entry };
+    setBuilderResolutions(nextResolutions);
+    setEditedBrief((prev) => applyBuilderResolutionsToBrief(prev, nextResolutions));
+    setEditedQuestions((prev) =>
+      prev.map((q) =>
+        q.decisionKey === decisionKey
+          ? {
+              ...q,
+              question: `Can you confirm my working assumption for ${q.topic.toLowerCase()}: "${value}"?`,
+              included: true,
+            }
+          : q
+      )
+    );
+    showToast(`Drafted "${label}" — queued for client confirmation`);
+  };
+
+  const clearInlineResolution = (decisionKey: DecisionDimensionKey) => {
+    const nextResolutions = { ...builderResolutions };
+    delete nextResolutions[decisionKey];
+    setBuilderResolutions(nextResolutions);
+
+    const fieldKey = DECISION_CARD_TEMPLATES[decisionKey].briefFieldKey;
+    if (fieldKey) {
+      const freshField = analysis.brief.fields.find((f) => f.key === fieldKey);
+      if (freshField) {
+        setEditedBrief((prev) => ({
+          ...prev,
+          fields: prev.fields.map((f) => (f.key === fieldKey ? freshField : f)),
+        }));
+      }
+    }
+    const freshQ = analysis.questions.find((q) => q.decisionKey === decisionKey);
+    if (freshQ) {
+      setEditedQuestions((prev) =>
+        prev.map((q) => (q.decisionKey === decisionKey ? freshQ : q))
+      );
+    }
+    showToast('Cleared inline draft');
+  };
+
+  const toggleQuestionForDecision = (decisionKey: DecisionDimensionKey) => {
+    const existing = editedQuestions.find((q) => q.decisionKey === decisionKey);
+    if (!existing) return;
+    setEditedQuestions((prev) =>
+      prev.map((q) => (q.decisionKey === decisionKey ? { ...q, included: !q.included } : q))
+    );
+    showToast(existing.included ? 'Removed from Ask Client email' : 'Queued in Ask Client email');
+  };
+
+  const handleDropFile = async (file: File, channelLabels: Record<SourceChannel, string>) => {
+    const text = await file.text();
+    const ext = file.name.toLowerCase();
+    const ch: SourceChannel = ext.endsWith('.json')
+      ? 'slack_webhook'
+      : ext.endsWith('.eml')
+        ? 'email_eml'
+        : 'transcript';
+    const env = parseInboundPayload(text, ch, file.name);
+    handleImportInbound(env.cleanedText, text, ch, env.sender, env.subject, channelLabels[ch]);
   };
 
   const handleLockBaseline = (
@@ -360,6 +451,11 @@ export function useBriefWorkspace() {
     setEditedChecklist(updatedChecklist);
 
     const resolvedSet = new Set(resolvedKeys);
+    setBuilderResolutions((prev) => {
+      const next = { ...prev };
+      for (const k of resolvedSet) delete next[k];
+      return next;
+    });
     setEditedQuestions((prev) =>
       prev.map((q) => (q.decisionKey && resolvedSet.has(q.decisionKey) ? { ...q, included: false } : q))
     );
@@ -416,6 +512,7 @@ export function useBriefWorkspace() {
     subject?: string,
     channelLabel?: string
   ) => {
+    setBuilderResolutions({});
     setSourceChannel(channel);
     setSourceMeta({ sender, subject });
     setDomainOverride(undefined);
@@ -445,6 +542,7 @@ export function useBriefWorkspace() {
     setEditedChecklist,
     editedQuestions,
     setEditedQuestions,
+    builderResolutions,
     baseline,
     appMode,
     setAppMode,
@@ -466,6 +564,10 @@ export function useBriefWorkspace() {
     handleSelectSample,
     handleClearRequest,
     handleResetEdits,
+    resolveDecisionInline,
+    clearInlineResolution,
+    toggleQuestionForDecision,
+    handleDropFile,
     handleLockBaseline,
     handleDecisionCardSubmit,
     handleSendWebhook,

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import type { HighlightSpan } from '../engine/types';
 
 interface VerbatimViewerProps {
@@ -16,6 +16,8 @@ export const VerbatimViewer: React.FC<VerbatimViewerProps> = ({
   activeSpanId,
   onSelectSpan,
 }) => {
+  const [highlightMode, setHighlightMode] = useState<'risks' | 'all'>('risks');
+
   const renderAnnotatedText = () => {
     if (!rawRequest.trim()) {
       return (
@@ -50,7 +52,9 @@ export const VerbatimViewer: React.FC<VerbatimViewerProps> = ({
           ? 'hl-excluded'
           : span.status === 'Unclear'
             ? 'hl-unclear'
-            : 'hl-confirmed';
+            : highlightMode === 'risks'
+              ? 'hl-confirmed is-soft'
+              : 'hl-confirmed';
 
       nodes.push(
         <mark
@@ -92,16 +96,37 @@ export const VerbatimViewer: React.FC<VerbatimViewerProps> = ({
     <div className="verbatim-section" aria-label="Highlighted Client Quotes">
       <div className="verbatim-head">
         <span>Highlighted in client’s words</span>
-        <span style={{ fontSize: '0.72rem', fontWeight: 500, color: 'var(--ink-muted)' }}>
-          Click a highlight to inspect
-        </span>
+        <div className="filter-pills" role="group" aria-label="Highlight mode">
+          <button
+            type="button"
+            className={`filter-pill ${highlightMode === 'risks' ? 'active' : ''}`}
+            style={{ minBlockSize: 22, padding: '0.1rem 0.5rem', fontSize: '0.68rem' }}
+            onClick={() => setHighlightMode('risks')}
+          >
+            Focus Risks
+          </button>
+          <button
+            type="button"
+            className={`filter-pill ${highlightMode === 'all' ? 'active' : ''}`}
+            style={{ minBlockSize: 22, padding: '0.1rem 0.5rem', fontSize: '0.68rem' }}
+            onClick={() => setHighlightMode('all')}
+          >
+            All Quotes
+          </button>
+        </div>
       </div>
       <div className="verbatim-flow" data-testid="verbatim-request">
         {renderAnnotatedText()}
       </div>
       <div className="legend-row">
         <span className="legend-item">
-          <span className="swatch" style={{ background: 'var(--emerald-mark)', borderBottom: '2px solid var(--emerald)' }} />
+          <span
+            className="swatch"
+            style={{
+              background: highlightMode === 'risks' ? 'transparent' : 'var(--emerald-mark)',
+              borderBottom: highlightMode === 'risks' ? '2px dotted #6db7a8' : '2px solid var(--emerald)',
+            }}
+          />
           Confirmed
         </span>
         <span className="legend-item">

@@ -90,7 +90,7 @@ export const BriefEditor: React.FC<BriefEditorProps> = ({
     onChange({
       ...brief,
       fields: brief.fields.map((f) =>
-        f.key === fieldKey ? { ...f, value: nextValue, isTbc, edited: true } : f
+        f.key === fieldKey ? { ...f, value: nextValue, isTbc, edited: true, draftByBuilder: false } : f
       ),
     });
   };
@@ -105,6 +105,7 @@ export const BriefEditor: React.FC<BriefEditorProps> = ({
               value: 'To be confirmed',
               isTbc: true,
               edited: true,
+              draftByBuilder: false,
               signedOffBy: undefined,
               signedOffAt: undefined,
             }
@@ -143,6 +144,9 @@ export const BriefEditor: React.FC<BriefEditorProps> = ({
     setNewItemText((prev) => ({ ...prev, [section]: '' }));
   };
 
+  const tbcCount = brief.fields.filter((f) => f.isTbc).length;
+  const draftCount = brief.fields.filter((f) => f.draftByBuilder).length;
+
   return (
     <div>
       <div className="filter-row">
@@ -161,7 +165,12 @@ export const BriefEditor: React.FC<BriefEditorProps> = ({
             className={`btn btn-sm ${isBaselineLocked ? 'btn-emerald' : ''}`}
             onClick={onLockBaseline}
           >
-            <Lock size={12} /> {isBaselineLocked ? 'Locked v1' : 'Lock Scope'}
+            <Lock size={12} />{' '}
+            {isBaselineLocked
+              ? tbcCount > 0 || draftCount > 0
+                ? `Locked v1 (${tbcCount + draftCount} open)`
+                : 'Locked v1'
+              : 'Lock Scope'}
           </button>
           <button
             type="button"
@@ -201,6 +210,8 @@ export const BriefEditor: React.FC<BriefEditorProps> = ({
                 <span className="badge badge-cobalt">
                   <ShieldCheck size={10} /> Signed off by {field.signedOffBy}
                 </span>
+              ) : field.draftByBuilder ? (
+                <span className="badge badge-draft">Builder Draft (Needs Sign-Off)</span>
               ) : field.isTbc ? (
                 <span className="badge badge-tbc">To be confirmed</span>
               ) : (

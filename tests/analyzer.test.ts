@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { analyzeProjectRequest, buildHighlightSpans } from '../src/engine/analyzer';
 import {
+  applyBuilderResolutionsToBrief,
+  applyClientSubmission,
+} from '../src/engine/briefBuilder';
+import {
   exportBriefMarkdown,
   exportChecklistMarkdown,
   exportQuestionsMessage,
@@ -154,5 +158,55 @@ describe('BriefReady deterministic analyzer', () => {
     expect(excluded).toContain('wordpress');
     expect(unclear).toContain('copywriting tbd');
     expect(res.findings.some((f) => f.status === 'Confirmed' && f.citation?.quote === 'under $6,500')).toBe(true);
+  });
+
+  it('deduplicates brand asset cards and distinguishes handoff dates from launch schedule', () => {
+    const input =
+      'Hi! We need a 5-page marketing website for our dental clinic by April 18, 2026. We already have our logo and brand colors, and our office manager will write all copy by March 25.';
+    const res = analyzeProjectRequest(input);
+
+    const logoFindings = res.findings.filter((f) =>
+      f.citation?.quote.toLowerCase().includes('logo and brand colors')
+    );
+    expect(logoFindings.length).toBe(1);
+
+    const marchFinding = res.findings.find((f) =>
+      f.citation?.quote.toLowerCase().includes('march 25')
+    );
+    expect(marchFinding?.title.toLowerCase()).toContain('handoff');
+    expect(marchFinding?.title.toLowerCase()).not.toContain('target schedule');
+  });
+
+  it('marks inline builder drafts as needing sign-off until client Decision Card approval', () => {
+    const res = analyzeProjectRequest('Build a modern website quickly');
+    const drafted = applyBuilderResolutionsToBrief(res.brief, {
+      design_direction: {
+        label: 'Clean Editorial / Minimal',
+        value: 'Minimal editorial aesthetic with generous whitespace & clear typography',
+      },
+    });
+
+    const designField = drafted.fields.find((f) => f.key === 'visualDirection');
+    expect(designField?.draftByBuilder).toBe(true);
+    expect(designField?.value).toContain('needs client sign-off');
+
+    const signed = applyClientSubmission(drafted, res.checklist, {
+      respondentName: 'Priya Nair',
+      submittedAt: '2026-12-12',
+      answers: [
+        {
+          questionId: 'dc-design_direction',
+          decisionKey: 'design_direction',
+          briefFieldKey: 'visualDirection',
+          topic: 'Design Style',
+          selectedValue: 'Minimal editorial aesthetic with generous whitespace & clear typography',
+        },
+      ],
+    });
+
+    const signedField = signed.updatedBrief.fields.find((f) => f.key === 'visualDirection');
+    expect(signedField?.draftByBuilder).toBe(false);
+    expect(signedField?.isTbc).toBe(false);
+    expect(signedField?.signedOffBy).toBe('Priya Nair');
   });
 });

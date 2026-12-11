@@ -1,3 +1,4 @@
+import { useState, type DragEvent } from 'react';
 import {
   CheckSquare,
   Copy,
@@ -39,6 +40,27 @@ const SHORT_SAMPLE_LABELS: Record<string, string> = {
 
 export function App() {
   const ws = useBriefWorkspace();
+  const [isDragOver, setIsDragOver] = useState(false);
+
+  const handleDragOver = (e: DragEvent<HTMLDivElement>) => {
+    if (e.dataTransfer.types.includes('Files')) {
+      e.preventDefault();
+      setIsDragOver(true);
+    }
+  };
+
+  const handleDragLeave = () => {
+    setIsDragOver(false);
+  };
+
+  const handleDrop = (e: DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setIsDragOver(false);
+    const file = e.dataTransfer.files?.[0];
+    if (file) {
+      void ws.handleDropFile(file, CHANNEL_LABELS);
+    }
+  };
 
   const activeSampleId = SAMPLE_REQUESTS.find((s) => s.text === ws.rawRequest)?.id ?? null;
   const wordCount = ws.analysis.rawRequest.trim()
@@ -117,7 +139,7 @@ export function App() {
               onClick={() => ws.setDecisionCardOpen(true)}
               disabled={!ws.rawRequest.trim()}
             >
-              <Send size={13} /> Client Card
+              <Send size={13} /> Preview Client Card
             </button>
             <button
               type="button"
@@ -169,7 +191,12 @@ export function App() {
           </div>
 
           <main id="main-content" className="workbench" tabIndex={-1}>
-            <div className="sheet">
+            <div
+              className={`sheet sheet-sticky ${isDragOver ? 'is-drag-over' : ''}`}
+              onDragOver={handleDragOver}
+              onDragLeave={handleDragLeave}
+              onDrop={handleDrop}
+            >
               <div className="sheet-header">
                 <h2 className="sheet-title">
                   <span>1. Client’s Request</span>
@@ -226,7 +253,7 @@ export function App() {
 
                 <div className="input-footer">
                   <span>
-                    {wordCount} word{wordCount === 1 ? '' : 's'} · Saved locally
+                    {wordCount} word{wordCount === 1 ? '' : 's'} · Drop .eml / .vtt / .txt · Saved locally
                   </span>
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.28rem' }}>
                     <ShieldCheck size={12} color="var(--emerald)" />{' '}
@@ -293,8 +320,13 @@ export function App() {
                     engineMode={ws.analysis.engineMode}
                     rejectedAiClaimsCount={ws.analysis.rejectedAiClaimsCount}
                     highlightedFindingIds={ws.highlightedFindingIds}
+                    builderResolutions={ws.builderResolutions}
+                    questions={ws.editedQuestions}
                     onDomainChange={(d) => ws.setDomainOverride(d)}
                     onCiteClick={ws.handleCiteClick}
+                    onResolveInline={ws.resolveDecisionInline}
+                    onClearInline={ws.clearInlineResolution}
+                    onToggleQuestion={ws.toggleQuestionForDecision}
                   />
                 )}
 

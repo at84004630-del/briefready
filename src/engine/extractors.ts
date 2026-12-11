@@ -230,6 +230,11 @@ export function extractConfirmedAndUnclear(rawText: string): AuditFinding[] {
       }
 
       const decisionKey = spec.decisionKey;
+      const isPureBrandAssets =
+        spec.id === 'explicit-ownership-assets' &&
+        /\b(logo|brand\s+(?:colors|guidelines|kit|book))\b/i.test(quoteStr) &&
+        !/\b(copy|content|text|photos|images|photography|domain|hosting|approvals?)\b/i.test(quoteStr);
+
       if (spec.id === 'explicit-ownership-assets' && /\b(logo|brand\s+(?:colors|guidelines|kit|book))\b/i.test(quoteStr)) {
         findings.push({
           id: `f-${idCounter++}`,
@@ -241,16 +246,29 @@ export function extractConfirmedAndUnclear(rawText: string): AuditFinding[] {
           decisionKey: 'design_direction',
           sourceEngine: 'deterministic',
         });
+        if (isPureBrandAssets) {
+          continue;
+        }
       }
+
+      const isContentHandoffDate =
+        spec.id === 'explicit-date' &&
+        /\b(?:write|copy|content|assets|photos|images|logo)\b/i.test(
+          rawText.slice(Math.max(0, start - 36), start)
+        );
 
       findings.push({
         id: `f-${idCounter++}`,
         status: 'Confirmed',
-        category: spec.category,
-        title: spec.formatTitle(match),
-        detail: spec.formatDetail(match),
+        category: isContentHandoffDate ? 'Responsibility' : spec.category,
+        title: isContentHandoffDate
+          ? `Content / asset handoff date: ${quoteStr.trim()}`
+          : spec.formatTitle(match),
+        detail: isContentHandoffDate
+          ? `Dates when copy or brand assets arrive ("${quoteStr.trim()}"), separate from final go-live launch.`
+          : spec.formatDetail(match),
         citation,
-        decisionKey,
+        decisionKey: isContentHandoffDate ? 'content_ownership' : decisionKey,
         sourceEngine: 'deterministic',
       });
     }

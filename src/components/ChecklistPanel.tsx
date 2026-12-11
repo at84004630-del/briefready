@@ -19,17 +19,25 @@ export const ChecklistPanel: React.FC<ChecklistPanelProps> = ({
   const [newTask, setNewTask] = useState('');
   const [newStatus, setNewStatus] = useState<'Confirmed' | 'To be confirmed'>('To be confirmed');
   const [copied, setCopied] = useState(false);
+  const [viewFilter, setViewFilter] = useState<'all' | 'tbc' | 'remaining'>('all');
 
   if (checklist.length === 0) {
     return (
       <div style={{ color: 'var(--ink-muted)', textAlign: 'center', padding: '2rem 1rem' }}>
-        Paste or import a project request to generate a deliverables and discovery-gate checklist.
+        Paste or drop a project request to generate a deliverables and discovery-gate checklist.
       </div>
     );
   }
 
-  const confirmedItems = checklist.filter((c) => c.status === 'Confirmed');
-  const tbcItems = checklist.filter((c) => c.status === 'To be confirmed');
+  const filtered =
+    viewFilter === 'tbc'
+      ? checklist.filter((c) => c.status === 'To be confirmed')
+      : viewFilter === 'remaining'
+        ? checklist.filter((c) => !c.checked)
+        : checklist;
+
+  const confirmedItems = filtered.filter((c) => c.status === 'Confirmed');
+  const tbcItems = filtered.filter((c) => c.status === 'To be confirmed');
   const doneCount = checklist.filter((c) => c.checked).length;
 
   const toggleItem = (id: string) => {
@@ -117,13 +125,36 @@ export const ChecklistPanel: React.FC<ChecklistPanelProps> = ({
   return (
     <div>
       <div className="filter-row">
-        <div style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--ink-secondary)' }}>
-          {doneCount} of {checklist.length} completed ({confirmedItems.length} confirmed · {tbcItems.length} TBC gates)
+        <div className="filter-pills">
+          <button
+            type="button"
+            className={`filter-pill ${viewFilter === 'all' ? 'active' : ''}`}
+            onClick={() => setViewFilter('all')}
+          >
+            All ({checklist.length})
+          </button>
+          <button
+            type="button"
+            className={`filter-pill ${viewFilter === 'tbc' ? 'active' : ''}`}
+            onClick={() => setViewFilter('tbc')}
+          >
+            TBC Gates ({checklist.filter((c) => c.status === 'To be confirmed').length})
+          </button>
+          <button
+            type="button"
+            className={`filter-pill ${viewFilter === 'remaining' ? 'active' : ''}`}
+            onClick={() => setViewFilter('remaining')}
+          >
+            Remaining ({checklist.length - doneCount})
+          </button>
         </div>
         <button type="button" className="btn btn-sm btn-primary" onClick={handleCopy}>
           {copied ? <Check size={13} /> : <Copy size={13} />}
           {copied ? 'Copied!' : 'Copy Checklist'}
         </button>
+      </div>
+      <div style={{ fontSize: '0.77rem', fontWeight: 600, color: 'var(--ink-muted)', marginBottom: '0.4rem' }}>
+        {doneCount} of {checklist.length} completed
       </div>
 
       {confirmedItems.length > 0 && (

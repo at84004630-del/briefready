@@ -399,7 +399,7 @@ export function buildClientQuestions(
   return questions;
 }
 
-const DECISION_CARD_TEMPLATES: Record<
+export const DECISION_CARD_TEMPLATES: Record<
   DecisionDimensionKey,
   {
     briefFieldKey?: BriefField['key'];
@@ -498,6 +498,41 @@ const DECISION_CARD_TEMPLATES: Record<
   },
 };
 
+export function applyBuilderResolutionsToBrief(
+  brief: DraftBrief,
+  resolutions: Partial<Record<DecisionDimensionKey, { value: string; label: string }>>
+): DraftBrief {
+  const entries = Object.entries(resolutions) as Array<
+    [DecisionDimensionKey, { value: string; label: string } | undefined]
+  >;
+  if (entries.length === 0) return brief;
+
+  const nextFields = brief.fields.map((field) => {
+    if (field.signedOffBy || (field.edited && !field.draftByBuilder)) return field;
+    const matchEntry = entries.find(([key, val]) => val && DECISION_CARD_TEMPLATES[key].briefFieldKey === field.key);
+    if (!matchEntry || !matchEntry[1]) return field;
+    const [decKey, val] = matchEntry;
+    if (decKey === 'scope_pages' && !field.isTbc) {
+      return {
+        ...field,
+        value: `${field.value.replace(/\s*(?:Unresolved scope|Draft scope:).*$/i, '')} Draft scope: ${val.value}.`,
+        draftByBuilder: true,
+      };
+    }
+    return {
+      ...field,
+      value: `${val.value} (Drafted — needs client sign-off)`,
+      isTbc: false,
+      draftByBuilder: true,
+    };
+  });
+
+  return {
+    ...brief,
+    fields: nextFields,
+  };
+}
+
 export function buildDecisionCardQuestions(
   decisions: DecisionDimension[],
   findings: AuditFinding[]
@@ -557,10 +592,11 @@ export function applyClientSubmission(
       ...field,
       value:
         field.key === 'projectSummary' && !field.isTbc
-          ? `${field.value.replace(/\s*Unresolved scope.*$/i, '')} Scope confirmed: ${combined}.`
+          ? `${field.value.replace(/\s*(?:Unresolved scope|Draft scope:).*$/i, '')} Scope confirmed: ${combined}.`
           : combined,
       isTbc: false,
       edited: true,
+      draftByBuilder: false,
       signedOffBy: submission.respondentName,
       signedOffAt: submission.submittedAt,
     };
