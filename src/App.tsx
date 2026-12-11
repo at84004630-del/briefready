@@ -23,6 +23,7 @@ import { QuestionsPanel } from './components/QuestionsPanel';
 import { ImportModal } from './components/ImportModal';
 import { DecisionCardView } from './components/DecisionCardView';
 import { ScopeCreepPanel } from './components/ScopeCreepPanel';
+import { SlideDeckModal } from './components/SlideDeckModal';
 
 const CHANNEL_LABELS: Record<SourceChannel, string> = {
   manual: 'Pasted',
@@ -455,6 +456,7 @@ export function App() {
                       onCopy={ws.handleCopy}
                       onNotify={ws.showToast}
                       onDownload={ws.handleDownloadBrief}
+                      onOpenSlideStudio={() => ws.setSlidesModalOpen(true)}
                       onReset={ws.handleResetEdits}
                       onLockBaseline={() => ws.handleLockBaseline()}
                       onGoToScopeCreep={() => ws.setAppMode('followup')}
@@ -531,6 +533,18 @@ export function App() {
         questions={ws.cardQuestions}
         onClose={() => ws.setDecisionCardOpen(false)}
         onSubmit={ws.handleDecisionCardSubmit}
+      />
+
+      <SlideDeckModal
+        open={ws.slidesModalOpen}
+        slides={ws.editableSlides}
+        themeKey={ws.slideTheme}
+        isExporting={ws.isExportingPdf}
+        onChangeSlides={ws.setCustomSlides}
+        onChangeTheme={ws.setSlideTheme}
+        onResetFromBrief={ws.handleResetSlidesFromBrief}
+        onDownloadSlidesPdf={ws.handleDownloadSlidesPdf}
+        onClose={() => ws.setSlidesModalOpen(false)}
       />
 
       <div className="visually-hidden" aria-live="polite" aria-atomic="true">

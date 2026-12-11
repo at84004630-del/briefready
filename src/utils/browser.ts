@@ -42,6 +42,20 @@ export function downloadTextFile(
   URL.revokeObjectURL(url);
 }
 
+export function downloadBinaryFile(
+  filename: string,
+  bytes: Uint8Array<ArrayBuffer>,
+  mimeType = 'application/pdf'
+): void {
+  const blob = new Blob([bytes], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = filename;
+  anchor.click();
+  URL.revokeObjectURL(url);
+}
+
 /** Opens the OS Save-as-PDF / Print dialog from a hidden same-origin iframe so popup blockers never interfere. */
 export function printHtmlDocument(html: string): boolean {
   if (typeof document === 'undefined' || !document.body) return false;

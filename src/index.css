@@ -1539,3 +1539,93 @@ dialog.editorial-dialog::backdrop {
   background: var(--hairline);
   margin: 0.3rem 0.2rem;
 }
+
+/* Editable App-Themed Slide Deck Studio */
+.editorial-dialog.slide-studio-dialog {
+  width: min(940px, calc(100vw - 2rem));
+}
+
+.slide-preview-card {
+  border-radius: 18px;
+  padding: 0.9rem 1.2rem 0.75rem;
+  box-shadow: var(--shadow-sheet);
+  display: flex;
+  flex-direction: column;
+}
+
+.slide-top-chrome {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 0.6rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.slide-footer-chrome {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 0.9rem;
+  padding-top: 0.55rem;
+  border-top: 1px solid var(--border);
+}
+
+.slide-inline-input {
+  width: 100%;
+  border: 1px solid transparent;
+  background: transparent;
+  border-radius: 6px;
+  padding: 0.14rem 0.32rem;
+  font-family: inherit;
+  line-height: 1.35;
+}
+
+.slide-inline-input:hover {
+  border-color: rgba(3, 79, 70, 0.25);
+}
+
+.slide-inline-input:focus {
+  outline: none;
+  border-color: var(--cobalt);
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.slide-cover-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.6rem;
+}
+
+.slide-two-col {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+@media (max-width: 680px) {
+  .slide-cover-grid,
+  .slide-two-col {
+    grid-template-columns: 1fr;
+  }
+}
+
+.slide-inner-card {
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 0.65rem 0.85rem;
+}
+
+.slide-kv-row {
+  display: grid;
+  grid-template-columns: 190px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.45rem;
+  padding-bottom: 0.28rem;
+  border-bottom: 1px solid var(--hairline);
+}
+
+@media (max-width: 680px) {
+  .slide-kv-row {
+    grid-template-columns: 1fr;
+  }
+}

@@ -11,6 +11,8 @@ import {
   exportBriefPlainText,
   parseRecipientMeta,
 } from '../src/engine/exporters';
+import { assembleJpegPdf } from '../src/engine/pdfWriter';
+import { buildEditableSlidesFromBrief, createBlankSlide } from '../src/engine/slideDeck';
 import type { BaselineSnapshot } from '../src/engine/types';
 
 describe('Multi-Channel Finalized Exporters', () => {
@@ -180,5 +182,47 @@ describe('Multi-Channel Finalized Exporters', () => {
     });
     expect(printHtml).toContain('@media print');
     expect(printHtml).toContain('5-Page Marketing Website (Dental Clinic)');
+  });
+
+  it('builds editable app-themed slide deck from brief and assembles valid multi-page binary PDF', () => {
+    const req =
+      'Hi! We need a 5-page marketing website for our dental clinic by April 18, 2026 under $4,500. Do NOT use WordPress and no blog. Book appointments via Calendly.';
+    const res = analyzeProjectRequest(req);
+    const { updatedBrief } = applyClientSubmission(res.brief, res.checklist, {
+      respondentName: 'Maya',
+      submittedAt: '12/12/2026',
+      answers: [
+        {
+          questionId: 'dc-tech_hosting',
+          decisionKey: 'tech_hosting',
+          briefFieldKey: 'techHosting',
+          topic: 'Platform',
+          selectedValue: 'React / TypeScript static build hosted on Vercel or Netlify',
+        },
+      ],
+    });
+
+    const slides = buildEditableSlidesFromBrief(updatedBrief, null, res.questions);
+    expect(slides.length).toBe(4);
+    expect(slides[0].layout).toBe('cover');
+    expect(slides[0].title).toContain('Dental Clinic');
+    expect(slides[1].leftSection?.items.some((s) => s.toLowerCase().includes('5 page'))).toBe(true);
+    expect(slides[2].rows?.some((r) => r.badge?.includes('Signed by Maya'))).toBe(true);
+    expect(slides[3].leftSection?.items.some((s) => s.toLowerCase().includes('wordpress'))).toBe(true);
+
+    const extra = createBlankSlide(slides[0].footerNote, slides.length + 1);
+    expect(extra.layout).toBe('bullets');
+
+    const fakeJpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0xff, 0xd9]);
+    const pdfBytes = assembleJpegPdf([
+      { jpegBytes: fakeJpeg, widthPx: 1920, heightPx: 1080, pageWidthPt: 792, pageHeightPt: 445.5 },
+      { jpegBytes: fakeJpeg, widthPx: 1920, heightPx: 1080, pageWidthPt: 792, pageHeightPt: 445.5 },
+    ]);
+    const pdfText = new TextDecoder('latin1').decode(pdfBytes);
+    expect(pdfText.startsWith('%PDF-1.4')).toBe(true);
+    expect(pdfText).toContain('/Count 2');
+    expect(pdfText).toContain('/Filter /DCTDecode');
+    expect(pdfText).toContain('/MediaBox [0 0 792 445.5]');
+    expect(pdfText.trim().endsWith('%%EOF')).toBe(true);
   });
 });

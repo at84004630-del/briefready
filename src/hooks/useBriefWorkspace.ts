@@ -33,7 +33,18 @@ import type {
   HighlightSpan,
   SourceChannel,
 } from '../engine/types';
-import { copyToClipboard, downloadTextFile, printHtmlDocument } from '../utils/browser';
+import {
+  buildEditableSlidesFromBrief,
+  type BriefSlide,
+  type SlideThemeKey,
+} from '../engine/slideDeck';
+import {
+  copyToClipboard,
+  downloadBinaryFile,
+  downloadTextFile,
+  printHtmlDocument,
+} from '../utils/browser';
+import { renderBriefDocumentToPdfBytes, renderSlidesToPdfBytes } from '../utils/pdfRenderer';
 
 export type WorkspaceMode = 'scope' | 'followup';
 export type WorkspaceTab = 'clarify' | 'brief';
@@ -314,6 +325,10 @@ export function useBriefWorkspace() {
   const [importModalOpen, setImportModalOpen] = useState(false);
   const [importModalTab, setImportModalTab] = useState<'import' | 'advanced'>('import');
   const [decisionCardOpen, setDecisionCardOpen] = useState(false);
+  const [slidesModalOpen, setSlidesModalOpen] = useState(false);
+  const [slideTheme, setSlideTheme] = useState<SlideThemeKey>('cream');
+  const [customSlides, setCustomSlides] = useState<BriefSlide[] | null>(null);
+  const [isExportingPdf, setIsExportingPdf] = useState(false);
 
   const openModalTab = (tab: 'import' | 'advanced') => {
     setImportModalTab(tab);
@@ -339,6 +354,11 @@ export function useBriefWorkspace() {
     () => buildDecisionCardQuestions(signedState.decisions, effectiveFindings),
     [signedState.decisions, effectiveFindings]
   );
+  const computedSlides = useMemo(
+    () => buildEditableSlidesFromBrief(editedBrief, baseline, editedQuestions),
+    [editedBrief, baseline, editedQuestions]
+  );
+  const editableSlides = customSlides ?? computedSlides;
 
   useEffect(() => {
     let cancelled = false;
@@ -455,6 +475,7 @@ export function useBriefWorkspace() {
     setBuilderResolutions({});
     setSignedResolutions({});
     setBaseline(null);
+    setCustomSlides(null);
     setEditedBrief(EMPTY_BRIEF);
     setEditedChecklist([]);
     setRawRequest(sample.text);
@@ -466,6 +487,7 @@ export function useBriefWorkspace() {
     setBuilderResolutions({});
     setSignedResolutions({});
     setBaseline(null);
+    setCustomSlides(null);
     setRawRequest('');
   };
 
@@ -669,8 +691,40 @@ export function useBriefWorkspace() {
     }
   };
 
-  const handleDownloadBrief = (format: BriefDownloadFormat) => {
-    if (format === 'pdf') {
+  const handleDownloadBrief = async (format: BriefDownloadFormat) => {
+    if (format === 'slides_studio') {
+      setSlidesModalOpen(true);
+      return;
+    }
+
+    if (format === 'brief_pdf') {
+      setIsExportingPdf(true);
+      try {
+        const pdfBytes = await renderBriefDocumentToPdfBytes(
+          editedBrief,
+          analysis.rawRequest,
+          baseline,
+          editedQuestions
+        );
+        downloadBinaryFile('briefready-project-brief.pdf', pdfBytes, 'application/pdf');
+        showToast('Downloaded briefready-project-brief.pdf');
+      } catch {
+        const html = exportBriefDocumentHtml(
+          editedBrief,
+          analysis.rawRequest,
+          baseline,
+          editedQuestions,
+          { forWord: false }
+        );
+        printHtmlDocument(html);
+        showToast('Opened Save as PDF / Print dialog');
+      } finally {
+        setIsExportingPdf(false);
+      }
+      return;
+    }
+
+    if (format === 'print') {
       const html = exportBriefDocumentHtml(
         editedBrief,
         analysis.rawRequest,
@@ -720,6 +774,24 @@ export function useBriefWorkspace() {
     showToast('Downloaded briefready-project-brief.md');
   };
 
+  const handleDownloadSlidesPdf = async () => {
+    setIsExportingPdf(true);
+    try {
+      const bytes = await renderSlidesToPdfBytes(editableSlides, slideTheme);
+      downloadBinaryFile('briefready-brief-slides.pdf', bytes, 'application/pdf');
+      showToast('Downloaded briefready-brief-slides.pdf');
+    } catch {
+      showToast('Could not export PDF slides — try again');
+    } finally {
+      setIsExportingPdf(false);
+    }
+  };
+
+  const handleResetSlidesFromBrief = () => {
+    setCustomSlides(null);
+    showToast('Synced slides from Final Brief');
+  };
+
   const handleImportInbound = (
     cleaned: string,
     _raw: string,
@@ -736,6 +808,7 @@ export function useBriefWorkspace() {
     setBuilderResolutions({});
     setSignedResolutions({});
     setBaseline(null);
+    setCustomSlides(null);
     setEditedBrief(EMPTY_BRIEF);
     setEditedChecklist([]);
     setEditedQuestions([]);
@@ -788,6 +861,13 @@ export function useBriefWorkspace() {
     openModalTab,
     decisionCardOpen,
     setDecisionCardOpen,
+    slidesModalOpen,
+    setSlidesModalOpen,
+    slideTheme,
+    setSlideTheme,
+    editableSlides,
+    setCustomSlides,
+    isExportingPdf,
     highlightSpans,
     effectiveDecisions: signedState.decisions,
     effectiveFindings,
@@ -810,6 +890,8 @@ export function useBriefWorkspace() {
     handleDecisionCardSubmit,
     handleSendWebhook,
     handleDownloadBrief,
+    handleDownloadSlidesPdf,
+    handleResetSlidesFromBrief,
     handleImportInbound,
     handleCopyFullPackage,
   };

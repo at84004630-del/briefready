@@ -1,5 +1,13 @@
 import React from 'react';
-import { ChevronDown, Download, FileCode, FileSpreadsheet, FileText, Printer } from 'lucide-react';
+import {
+  ChevronDown,
+  Download,
+  FileCode,
+  FileSpreadsheet,
+  FileText,
+  Presentation,
+  Printer,
+} from 'lucide-react';
 import type { BriefDownloadFormat } from '../engine/exporters';
 import { usePopoverMenu } from '../hooks/usePopoverMenu';
 
@@ -8,24 +16,52 @@ interface BriefDownloadMenuProps {
   onSelectFormat: (format: BriefDownloadFormat) => void;
 }
 
-const DOWNLOAD_OPTIONS: Array<{
+const PDF_OPTIONS: Array<{
   format: BriefDownloadFormat;
   label: string;
   hint: string;
-  icon: 'pdf' | 'doc' | 'txt' | 'md';
+  icon: 'pdf' | 'slides';
 }> = [
   {
-    format: 'pdf',
-    label: 'PDF / Print',
-    hint: 'Formatted document via Save as PDF',
+    format: 'brief_pdf',
+    label: 'Brief PDF (.pdf)',
+    hint: 'Direct PDF document download',
     icon: 'pdf',
   },
+  {
+    format: 'slides_studio',
+    label: 'PDF Slides (Editable)',
+    hint: 'App-themed 16:9 slide deck',
+    icon: 'slides',
+  },
+];
+
+const OFFICE_OPTIONS: Array<{
+  format: BriefDownloadFormat;
+  label: string;
+  hint: string;
+  icon: 'doc' | 'print';
+}> = [
   {
     format: 'doc',
     label: 'Word Document (.doc)',
     hint: 'Formatted for Word & Google Docs',
     icon: 'doc',
   },
+  {
+    format: 'print',
+    label: 'Print / OS Save PDF',
+    hint: 'Open system print dialog',
+    icon: 'print',
+  },
+];
+
+const SOURCE_OPTIONS: Array<{
+  format: BriefDownloadFormat;
+  label: string;
+  hint: string;
+  icon: 'txt' | 'md';
+}> = [
   {
     format: 'txt',
     label: 'Clean Text (.txt)',
@@ -46,12 +82,16 @@ export const BriefDownloadMenu: React.FC<BriefDownloadMenuProps> = ({
 }) => {
   const { open, setOpen, alignRight, openUpward, wrapRef, triggerRef, toggle } = usePopoverMenu();
 
-  const renderIcon = (kind: 'pdf' | 'doc' | 'txt' | 'md') => {
+  const renderIcon = (kind: 'pdf' | 'slides' | 'doc' | 'print' | 'txt' | 'md') => {
     switch (kind) {
       case 'pdf':
-        return <Printer size={13} />;
+        return <Download size={13} />;
+      case 'slides':
+        return <Presentation size={13} />;
       case 'doc':
         return <FileSpreadsheet size={13} />;
+      case 'print':
+        return <Printer size={13} />;
       case 'txt':
         return <FileText size={13} />;
       case 'md':
@@ -81,8 +121,8 @@ export const BriefDownloadMenu: React.FC<BriefDownloadMenuProps> = ({
           role="menu"
           aria-label="Download Brief formats"
         >
-          <div className="send-menu-section">Formatted Document</div>
-          {DOWNLOAD_OPTIONS.slice(0, 2).map((opt) => (
+          <div className="send-menu-section">PDF &amp; Slides</div>
+          {PDF_OPTIONS.map((opt) => (
             <button
               key={opt.format}
               type="button"
@@ -102,9 +142,29 @@ export const BriefDownloadMenu: React.FC<BriefDownloadMenuProps> = ({
           ))}
 
           <div className="send-menu-sep" role="separator" />
-          <div className="send-menu-section">Plain &amp; Source Files</div>
+          <div className="send-menu-section">Office &amp; Print</div>
+          {OFFICE_OPTIONS.map((opt) => (
+            <button
+              key={opt.format}
+              type="button"
+              role="menuitem"
+              className="send-menu-item"
+              onClick={() => {
+                setOpen(false);
+                onSelectFormat(opt.format);
+              }}
+            >
+              {renderIcon(opt.icon)}
+              <div className="send-menu-item-text">
+                <span>{opt.label}</span>
+                <span className="send-menu-hint">{opt.hint}</span>
+              </div>
+            </button>
+          ))}
 
-          {DOWNLOAD_OPTIONS.slice(2).map((opt) => (
+          <div className="send-menu-sep" role="separator" />
+          <div className="send-menu-section">Plain &amp; Code Files</div>
+          {SOURCE_OPTIONS.map((opt) => (
             <button
               key={opt.format}
               type="button"

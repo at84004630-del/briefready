@@ -8,6 +8,7 @@ import {
   Lock,
   Pencil,
   Plus,
+  Presentation,
   RotateCcw,
   ShieldCheck,
   Trash2,
@@ -45,6 +46,7 @@ interface BriefEditorProps {
   onCopy: (text: string, label: string) => void;
   onNotify?: (msg: string) => void;
   onDownload: (format: BriefDownloadFormat) => void;
+  onOpenSlideStudio?: () => void;
   onReset: () => void;
   onLockBaseline: () => void;
   onGoToScopeCreep?: () => void;
@@ -100,6 +102,7 @@ export const BriefEditor: React.FC<BriefEditorProps> = ({
   onCopy,
   onNotify,
   onDownload,
+  onOpenSlideStudio,
   onReset,
   onLockBaseline,
   onGoToScopeCreep,
@@ -212,6 +215,20 @@ export const BriefEditor: React.FC<BriefEditorProps> = ({
             </button>
           )}
           <BriefDownloadMenu onSelectFormat={onDownload} />
+          {onOpenSlideStudio && (
+            <button
+              type="button"
+              className="btn btn-sm"
+              style={{
+                background: 'var(--emerald-soft)',
+                borderColor: 'var(--emerald-border)',
+                color: 'var(--emerald)',
+              }}
+              onClick={onOpenSlideStudio}
+            >
+              <Presentation size={12} /> PDF Slides
+            </button>
+          )}
         </div>
 
         <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>

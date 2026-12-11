@@ -35,14 +35,14 @@ function escapeHtml(text: string): string {
     .replace(/'/g, '&#39;');
 }
 
-interface NormalizedBriefDetail {
+export interface NormalizedBriefDetail {
   label: string;
   value: string;
   badgeText: string;
   badgeTone: 'agreed' | 'draft' | 'tbc' | 'confirmed';
 }
 
-interface NormalizedBriefExport {
+export interface NormalizedBriefExport {
   title: string;
   statusLine: string;
   statusTone: 'agreed' | 'ready' | 'draft';
@@ -57,7 +57,7 @@ interface NormalizedBriefExport {
   rawRequest: string;
 }
 
-function buildNormalizedBriefExport(
+export function buildNormalizedBriefExport(
   brief: DraftBrief,
   rawRequest: string,
   baseline: BaselineSnapshot | null = null,
@@ -586,7 +586,13 @@ export function exportFullPackageMarkdown(result: AnalysisResult): string {
   ].join('\n');
 }
 
-export type BriefDownloadFormat = 'pdf' | 'doc' | 'txt' | 'md';
+export type BriefDownloadFormat =
+  | 'brief_pdf'
+  | 'slides_studio'
+  | 'doc'
+  | 'print'
+  | 'txt'
+  | 'md';
 
 export type ExportChannel =
   | 'gmail'
