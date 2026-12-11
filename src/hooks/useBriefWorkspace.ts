@@ -746,7 +746,8 @@ export function useBriefWorkspace() {
     setAppMode('scope');
     setActiveTab('clarify');
     const words = trimmed.split(/\s+/).length;
-    showToast(`Imported clean ${channelLabel ?? channel} (${words} words)`);
+    const label = channel === 'manual' && subject ? subject : `clean ${channelLabel ?? channel}`;
+    showToast(`Imported ${label} (${words} words)`);
   };
 
   const handleCopyFullPackage = () => {

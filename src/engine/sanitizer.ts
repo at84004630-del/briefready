@@ -1,3 +1,11 @@
+import {
+  extractDocxText,
+  extractPdfText,
+  isReadableTextRatio,
+  stripHtmlToText,
+  stripRtfToText,
+  stripSrtTimestamps,
+} from './documentExtract';
 import type { Citation, PiiRedaction, SourceChannel, SourceEnvelope } from './types';
 
 export interface ThreadStripResult {
@@ -47,17 +55,7 @@ function decodeBase64Utf8(input: string): string {
 }
 
 function stripBasicHtml(html: string): string {
-  return html
-    .replace(/<(?:style|script)[^>]*>[\s\S]*?<\/(?:style|script)>/gi, ' ')
-    .replace(/<(?:br|\/p|\/div|\/li|\/tr|\/h[1-6])[^>]*>/gi, '\n')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/&nbsp;/gi, ' ')
-    .replace(/&amp;/gi, '&')
-    .replace(/&lt;/gi, '<')
-    .replace(/&gt;/gi, '>')
-    .replace(/[ \t]+\n/g, '\n')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
+  return stripHtmlToText(html);
 }
 
 function splitTopHeadersAndBody(normalized: string): {
@@ -394,38 +392,108 @@ export function normalizeQuoteMatch(rawText: string, candidateQuote: string): Ci
   };
 }
 
-const BINARY_FILE_EXT_RE = /\.(pdf|docx?|xlsx?|pptx?|png|jpe?g|gif|webp|zip|rar|exe)$/i;
+const UNSUPPORTED_BINARY_EXT_RE = /\.(xlsx?|pptx?|png|jpe?g|gif|webp|zip|rar|7z|exe|dmg)$/i;
+const MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
 
 export function detectChannelFromFilename(filename: string): SourceChannel {
   const lower = filename.toLowerCase();
   if (lower.endsWith('.json')) return 'slack_webhook';
   if (lower.endsWith('.eml')) return 'email_eml';
-  return 'transcript';
+  if (lower.endsWith('.vtt') || lower.endsWith('.srt')) return 'transcript';
+  return 'manual';
 }
 
 export async function readTextUpload(
   file: File
 ): Promise<{ ok: true; text: string; channel: SourceChannel } | { ok: false; error: string }> {
-  if (BINARY_FILE_EXT_RE.test(file.name)) {
+  if (file.size > MAX_UPLOAD_BYTES) {
     return {
       ok: false,
-      error: `"${file.name}" is a binary document. Copy-paste its text or upload .eml, .txt, .md, .vtt, or .json.`,
+      error: `"${file.name}" exceeds the 15 MB browser limit. Paste its key requirements directly instead.`,
     };
   }
+
+  if (UNSUPPORTED_BINARY_EXT_RE.test(file.name)) {
+    return {
+      ok: false,
+      error: `"${file.name}" is an image, archive, or spreadsheet. Upload .pdf, .docx, .eml, .txt, .md, .vtt, .srt, .html, or .json.`,
+    };
+  }
+
+  const lower = file.name.toLowerCase();
+
   try {
-    const text = await file.text();
+    if (lower.endsWith('.docx')) {
+      const buf = await file.arrayBuffer();
+      const extracted = await extractDocxText(buf);
+      if (!extracted.trim()) {
+        return {
+          ok: false,
+          error: `No readable text found inside "${file.name}". Please copy-paste its text directly.`,
+        };
+      }
+      return { ok: true, text: extracted, channel: 'manual' };
+    }
+
+    if (lower.endsWith('.pdf')) {
+      const buf = await file.arrayBuffer();
+      const { text: pdfText, encrypted } = await extractPdfText(buf);
+      if (!pdfText.trim()) {
+        return {
+          ok: false,
+          error: encrypted
+            ? `"${file.name}" is password-protected / encrypted. Copy-paste its text instead.`
+            : `No selectable text found in "${file.name}" (it may be scanned images or a compressed vector PDF). Copy-paste its text or upload .docx / .txt.`,
+        };
+      }
+      return { ok: true, text: pdfText, channel: 'manual' };
+    }
+
+    const buf = await file.arrayBuffer();
+    const headBytes = new Uint8Array(buf.slice(0, 8));
+    // Binary OLE .doc compound file magic bytes (D0 CF 11 E0) vs Word-HTML .doc
+    const isBinaryOle =
+      headBytes.length >= 4 &&
+      headBytes[0] === 0xd0 &&
+      headBytes[1] === 0xcf &&
+      headBytes[2] === 0x11 &&
+      headBytes[3] === 0xe0;
+    if (isBinaryOle) {
+      return {
+        ok: false,
+        error: `"${file.name}" uses the legacy binary Word 97–2003 (.doc) format. Save it as .docx / .txt or copy-paste its text.`,
+      };
+    }
+
+    let text = new TextDecoder('utf-8', { fatal: false }).decode(buf);
     if (!text.trim()) {
       return { ok: false, error: `"${file.name}" is empty — nothing to import.` };
     }
-    const sample = text.slice(0, 400);
-    let suspicious = 0;
-    for (let i = 0; i < sample.length; i++) {
-      const code = sample.charCodeAt(i);
-      if (code === 65533 || (code < 32 && code !== 9 && code !== 10 && code !== 13)) suspicious++;
-    }
-    if (text.includes('\u0000') || text.startsWith('%PDF-') || (sample.length > 0 && suspicious / sample.length > 0.1)) {
+
+    if (text.includes('\u0000') || text.startsWith('%PDF-')) {
+      const { text: fallbackPdf } = await extractPdfText(buf);
+      if (fallbackPdf.trim()) {
+        return { ok: true, text: fallbackPdf, channel: 'manual' };
+      }
       return { ok: false, error: `"${file.name}" contains unreadable binary bytes. Paste plain text instead.` };
     }
+
+    if (!isReadableTextRatio(text)) {
+      return { ok: false, error: `"${file.name}" contains unreadable binary bytes. Paste plain text instead.` };
+    }
+
+    if (lower.endsWith('.html') || lower.endsWith('.htm') || (lower.endsWith('.doc') && /<\s*(?:!doctype|html|body)\b/i.test(text))) {
+      text = stripHtmlToText(text);
+    } else if (lower.endsWith('.rtf') && text.trimStart().startsWith('{\\rtf')) {
+      text = stripRtfToText(text);
+    } else if (lower.endsWith('.srt')) {
+      text = stripSrtTimestamps(text);
+    }
+
+    if (!text.trim()) {
+      return { ok: false, error: `"${file.name}" contains no readable text after formatting cleanup.` };
+    }
+
     return { ok: true, text, channel: detectChannelFromFilename(file.name) };
   } catch {
     return { ok: false, error: `Could not read "${file.name}". Please paste its contents directly.` };

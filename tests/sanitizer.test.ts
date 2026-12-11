@@ -1,4 +1,44 @@
 import { describe, expect, it } from 'vitest';
+
+async function compressWebBytes(
+  data: Uint8Array,
+  format: 'deflate' | 'deflate-raw'
+): Promise<Uint8Array> {
+  const cs = new CompressionStream(format);
+  const writer = cs.writable.getWriter();
+  const copy = new Uint8Array(data.byteLength);
+  copy.set(data);
+  void writer.write(copy).then(() => writer.close());
+  const reader = cs.readable.getReader();
+  const parts: Uint8Array[] = [];
+  let total = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (value) {
+      parts.push(value);
+      total += value.byteLength;
+    }
+  }
+  const out = new Uint8Array(total);
+  let pos = 0;
+  for (const p of parts) {
+    out.set(p, pos);
+    pos += p.byteLength;
+  }
+  return out;
+}
+
+function concatBytes(...chunks: Uint8Array[]): Uint8Array<ArrayBuffer> {
+  const total = chunks.reduce((acc, c) => acc + c.byteLength, 0);
+  const out = new Uint8Array(new ArrayBuffer(total));
+  let pos = 0;
+  for (const c of chunks) {
+    out.set(c, pos);
+    pos += c.byteLength;
+  }
+  return out;
+}
 import {
   normalizeQuoteMatch,
   parseInboundPayload,
@@ -142,10 +182,91 @@ Hi team, we need a 3-page booking portal by July 1 under $4,000.`;
     expect(fwdRes.cleanedText).toBe('Hi team, we need a 3-page booking portal by July 1 under $4,000.');
   });
 
-  it('rejects binary or empty uploads via readTextUpload and accepts valid text payloads', async () => {
-    const pdfFile = new File(['%PDF-1.4 fake'], 'brief.pdf', { type: 'application/pdf' });
-    const pdfRes = await readTextUpload(pdfFile);
-    expect(pdfRes.ok).toBe(false);
+  it('rejects empty/binary uploads and extracts readable text from .pdf, .docx, HTML .doc, .srt, and .eml', async () => {
+    const enc = new TextEncoder();
+    const fakePdf = new File(['%PDF-1.4 fake'], 'fake.pdf', { type: 'application/pdf' });
+    const fakePdfRes = await readTextUpload(fakePdf);
+    expect(fakePdfRes.ok).toBe(false);
+
+    // 1. Valid PDF with FlateDecode compressed text stream
+    const pdfStream = await compressWebBytes(
+      enc.encode('BT /F1 12 Tf (Need a 3-page dental clinic website under $4,500.) Tj ET'),
+      'deflate'
+    );
+    const pdfBytes = concatBytes(
+      enc.encode(`%PDF-1.4\n1 0 obj\n<< /Length ${pdfStream.length} /Filter /FlateDecode >>\nstream\n`),
+      pdfStream,
+      enc.encode('\nendstream\nendobj\n%%EOF')
+    );
+    const validPdfFile = new File([pdfBytes], 'clinic-scope.pdf', { type: 'application/pdf' });
+    const validPdfRes = await readTextUpload(validPdfFile);
+    expect(validPdfRes.ok).toBe(true);
+    if (validPdfRes.ok) {
+      expect(validPdfRes.text).toContain('3-page dental clinic website');
+    }
+
+    // 2. Valid deflated .docx ZIP container with word/document.xml
+    const xml = enc.encode(
+      '<?xml version="1.0"?><w:document><w:body><w:p><w:r><w:t>Need a 4-page portal by June 10.</w:t></w:r></w:p><w:p><w:r><w:t>No blog.</w:t></w:r></w:p></w:body></w:document>'
+    );
+    const compressedXml = await compressWebBytes(xml, 'deflate-raw');
+    const entryName = enc.encode('word/document.xml');
+    const lfh = new Uint8Array(30 + entryName.length);
+    const lfhView = new DataView(lfh.buffer);
+    lfhView.setUint32(0, 0x04034b50, true);
+    lfhView.setUint16(4, 20, true);
+    lfhView.setUint16(8, 8, true);
+    lfhView.setUint32(18, compressedXml.length, true);
+    lfhView.setUint32(22, xml.length, true);
+    lfhView.setUint16(26, entryName.length, true);
+    lfh.set(entryName, 30);
+
+    const cdOffset = lfh.length + compressedXml.length;
+    const cd = new Uint8Array(46 + entryName.length);
+    const cdView = new DataView(cd.buffer);
+    cdView.setUint32(0, 0x02014b50, true);
+    cdView.setUint16(4, 20, true);
+    cdView.setUint16(6, 20, true);
+    cdView.setUint16(10, 8, true);
+    cdView.setUint32(20, compressedXml.length, true);
+    cdView.setUint32(24, xml.length, true);
+    cdView.setUint16(28, entryName.length, true);
+    cdView.setUint32(42, 0, true);
+    cd.set(entryName, 46);
+
+    const eocd = new Uint8Array(22);
+    const eocdView = new DataView(eocd.buffer);
+    eocdView.setUint32(0, 0x06054b50, true);
+    eocdView.setUint16(8, 1, true);
+    eocdView.setUint16(10, 1, true);
+    eocdView.setUint32(12, cd.length, true);
+    eocdView.setUint32(16, cdOffset, true);
+
+    const docxFile = new File([concatBytes(lfh, compressedXml, cd, eocd)], 'client-brief.docx');
+    const docxRes = await readTextUpload(docxFile);
+    expect(docxRes.ok).toBe(true);
+    if (docxRes.ok) {
+      expect(docxRes.text).toContain('4-page portal by June 10.');
+      expect(docxRes.text).toContain('No blog.');
+    }
+
+    // 3. HTML Word .doc + legacy binary OLE .doc + .srt + .eml
+    const htmlDoc = new File(['<html><body><p>Build an e-commerce store under $5,000.</p></body></html>'], 'scope.doc');
+    const htmlDocRes = await readTextUpload(htmlDoc);
+    expect(htmlDocRes.ok).toBe(true);
+    if (htmlDocRes.ok) expect(htmlDocRes.text).toContain('e-commerce store under $5,000');
+
+    const oleDoc = new File([new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1])], 'legacy.doc');
+    const oleRes = await readTextUpload(oleDoc);
+    expect(oleRes.ok).toBe(false);
+
+    const srtFile = new File(['1\n00:00:01,000 --> 00:00:03,000\nBuild a 2-page landing site.'], 'meeting.srt');
+    const srtRes = await readTextUpload(srtFile);
+    expect(srtRes.ok).toBe(true);
+    if (srtRes.ok) {
+      expect(srtRes.text).toBe('Build a 2-page landing site.');
+      expect(srtRes.channel).toBe('transcript');
+    }
 
     const emlFile = new File(['From: A <a@b.com>\n\nBuild a 1-page site'], 'ask.eml', { type: 'message/rfc822' });
     const emlRes = await readTextUpload(emlFile);

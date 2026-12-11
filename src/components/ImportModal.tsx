@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { AlertCircle, Cloud, FileCheck2, FileUp, Shield, Sparkles, Webhook, X } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { AlertCircle, Cloud, FileUp, Shield, Sparkles, Webhook, X } from 'lucide-react';
 import type { SourceChannel } from '../engine/types';
 import { parseInboundPayload, readTextUpload, redactLocalPii } from '../engine/sanitizer';
 import type { HybridConfig } from '../engine/hybridClient';
@@ -54,11 +54,13 @@ export const ImportModal: React.FC<ImportModalProps> = ({
 }) => {
   const { dialogRef, handlePointerDown, handlePointerUp } = useModalDialog(open, onClose);
 
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const [modalTab, setModalTab] = useState<'import' | 'advanced'>(initialTab);
   const [channel, setChannel] = useState<SourceChannel>('email_eml');
   const [payloadText, setPayloadText] = useState<string>('');
   const [selectedFileName, setSelectedFileName] = useState<string | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
+  const [isReadingFile, setIsReadingFile] = useState<boolean>(false);
   const [aiEnabled, setAiEnabled] = useState<boolean>(hybridConfig.enabled);
   const [proxyUrl, setProxyUrl] = useState<string>(hybridConfig.proxyUrl ?? '');
   const [apiKey, setApiKey] = useState<string>(hybridConfig.apiKey ?? '');
@@ -82,21 +84,39 @@ export const ImportModal: React.FC<ImportModalProps> = ({
   }, [open, initialTab, hybridConfig, webhookUrl]);
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
+    const inputEl = e.currentTarget;
+    const file = inputEl.files?.[0];
     if (!file) return;
 
-    const result = await readTextUpload(file);
-    if (!result.ok) {
-      setSelectedFileName(null);
-      setFileError(result.error);
-      return;
-    }
-
-    setChannel(result.channel);
-    setPayloadText(result.text);
-    setSelectedFileName(file.name);
+    setIsReadingFile(true);
     setFileError(null);
+    try {
+      const result = await readTextUpload(file);
+      if (!result.ok) {
+        setSelectedFileName(null);
+        setFileError(result.error);
+        return;
+      }
+
+      const env = parseInboundPayload(result.text, result.channel, file.name);
+      if (!env.cleanedText.trim()) {
+        setSelectedFileName(null);
+        setFileError(`No readable client request found inside "${file.name}".`);
+        return;
+      }
+
+      onImportText(
+        env.cleanedText,
+        result.text,
+        result.channel,
+        env.sender,
+        env.subject
+      );
+      onClose();
+    } finally {
+      setIsReadingFile(false);
+      inputEl.value = '';
+    }
   };
 
   const previewEnvelope = parseInboundPayload(payloadText, channel, selectedFileName ?? undefined);
@@ -184,19 +204,28 @@ export const ImportModal: React.FC<ImportModalProps> = ({
                     style={{ border: '1px solid var(--border-strong)', borderRadius: 999, padding: '0.24rem 0.65rem', fontSize: '0.79rem', background: 'var(--surface)' }}
                   >
                     <option value="email_eml">Email (.eml)</option>
+                    <option value="manual">Document / Text (.pdf, .docx, .txt)</option>
                     <option value="slack_webhook">Slack / JSON</option>
-                    <option value="transcript">Call Transcript (.vtt / .txt)</option>
+                    <option value="transcript">Call Transcript (.vtt / .srt)</option>
                   </select>
 
-                  <label htmlFor="inbound-file-upload" className="btn btn-sm" style={{ cursor: 'pointer' }}>
-                    <FileUp size={13} /> Choose File
-                  </label>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    disabled={isReadingFile}
+                    onClick={() => fileInputRef.current?.click()}
+                  >
+                    <FileUp size={13} /> {isReadingFile ? 'Reading...' : 'Choose File'}
+                  </button>
                   <input
+                    ref={fileInputRef}
                     id="inbound-file-upload"
                     type="file"
-                    accept=".eml,.txt,.md,.vtt,.json"
+                    accept=".pdf,.docx,.doc,.eml,.txt,.md,.vtt,.srt,.json,.html,.htm,.rtf,.csv"
                     onChange={handleFileChange}
-                    className="visually-hidden"
+                    style={{ display: 'none' }}
+                    aria-hidden="true"
+                    tabIndex={-1}
                   />
                 </div>
 
@@ -228,6 +257,22 @@ export const ImportModal: React.FC<ImportModalProps> = ({
                 </div>
               </div>
 
+              {fileError && (
+                <div
+                  className="hygiene-note"
+                  role="alert"
+                  style={{
+                    color: 'var(--rose-text)',
+                    background: 'var(--rose-bg)',
+                    borderColor: 'var(--rose-border)',
+                    marginBottom: '0.55rem',
+                  }}
+                >
+                  <AlertCircle size={13} />
+                  <span>{fileError}</span>
+                </div>
+              )}
+
               <label htmlFor="inbound-payload-textarea" className="visually-hidden">
                 Paste email or file contents
               </label>
@@ -235,29 +280,13 @@ export const ImportModal: React.FC<ImportModalProps> = ({
                 id="inbound-payload-textarea"
                 className="request-textarea"
                 style={{ minHeight: 160 }}
-                placeholder="Paste a client email, forwarded message, Slack JSON, or .vtt transcript — or click Choose File / Sample Email above..."
+                placeholder="Paste a client email, forwarded message, Slack JSON, or .vtt transcript — or click Choose File (.pdf, .docx, .eml, .txt) above..."
                 value={payloadText}
                 onChange={(e) => {
                   setPayloadText(e.target.value);
                   setFileError(null);
                 }}
               />
-
-              {fileError && (
-                <div className="hygiene-note" style={{ color: 'var(--rose-text)', background: 'var(--rose-bg)', borderColor: 'var(--rose-border)' }}>
-                  <AlertCircle size={13} />
-                  <span>{fileError}</span>
-                </div>
-              )}
-
-              {selectedFileName && !fileError && (
-                <div className="hygiene-note">
-                  <FileCheck2 size={13} />
-                  <span>
-                    Loaded <strong>{selectedFileName}</strong> — click <strong>Import Message</strong> below to apply.
-                  </span>
-                </div>
-              )}
 
               {previewEnvelope.strippedNotes.length > 0 && payloadText.trim() && (
                 <div className="hygiene-note">
