@@ -5,6 +5,7 @@ import {
   applyClientSubmission,
   buildDecisionCardQuestions,
   DECISION_CARD_TEMPLATES,
+  mergeSignedOffState,
 } from '../engine/briefBuilder';
 import {
   type BriefDownloadFormat,
@@ -38,7 +39,11 @@ export type WorkspaceMode = 'scope' | 'followup';
 export type WorkspaceTab = 'clarify' | 'brief';
 
 const STORAGE_KEY = 'briefready_v2_workspace';
-const WORKSPACE_SCHEMA_VERSION = 3;
+const WORKSPACE_SCHEMA_VERSION = 4;
+
+type SignedResolutionMap = Partial<
+  Record<DecisionDimensionKey, { value: string; signedOffBy: string }>
+>;
 
 interface PersistedWorkspace {
   schemaVersion?: number;
@@ -51,6 +56,7 @@ interface PersistedWorkspace {
   editedChecklist?: ChecklistItem[];
   editedQuestions?: ClientQuestion[];
   builderResolutions?: Partial<Record<DecisionDimensionKey, BuilderDecisionResolution>>;
+  signedResolutions?: SignedResolutionMap;
   baseline?: BaselineSnapshot | null;
   webhookUrl?: string;
   migratedSignedFields?: BriefField[];
@@ -90,7 +96,8 @@ function loadPersistedWorkspace(): PersistedWorkspace {
           editedChecklist: isCurrentSchema ? parsed.editedChecklist : undefined,
           editedQuestions: isCurrentSchema ? parsed.editedQuestions : undefined,
           builderResolutions: parsed.builderResolutions ?? {},
-          baseline: parsed.baseline ?? null,
+          signedResolutions: isCurrentSchema ? (parsed.signedResolutions ?? {}) : {},
+          baseline: parsed.rawRequest.trim() ? (parsed.baseline ?? null) : null,
           webhookUrl: parsed.webhookUrl ?? '',
           migratedSignedFields,
         };
@@ -105,6 +112,7 @@ function loadPersistedWorkspace(): PersistedWorkspace {
     rawRequest: '',
     sourceChannel: 'manual',
     builderResolutions: {},
+    signedResolutions: {},
     baseline: null,
     webhookUrl: '',
   };
@@ -273,6 +281,9 @@ export function useBriefWorkspace() {
   const [builderResolutions, setBuilderResolutions] = useState<
     Partial<Record<DecisionDimensionKey, BuilderDecisionResolution>>
   >(initial.builderResolutions ?? {});
+  const [signedResolutions, setSignedResolutions] = useState<SignedResolutionMap>(
+    initial.signedResolutions ?? {}
+  );
   const [baseline, setBaseline] = useState<BaselineSnapshot | null>(() => {
     if (!initial.baseline) return null;
     if (initial.editedBrief) return initial.baseline;
@@ -310,9 +321,23 @@ export function useBriefWorkspace() {
   };
 
   const highlightSpans = useMemo(() => buildHighlightSpans(analysis), [analysis]);
+  const signedState = useMemo(
+    () =>
+      mergeSignedOffState(
+        analysis.findings,
+        analysis.decisions,
+        editedBrief,
+        signedResolutions
+      ),
+    [analysis.findings, analysis.decisions, editedBrief, signedResolutions]
+  );
+  const effectiveFindings = useMemo(
+    () => [...signedState.openBlockers, ...signedState.polishNotes, ...signedState.resolvedFindings],
+    [signedState]
+  );
   const cardQuestions = useMemo(
-    () => buildDecisionCardQuestions(analysis.decisions, analysis.findings),
-    [analysis.decisions, analysis.findings]
+    () => buildDecisionCardQuestions(signedState.decisions, effectiveFindings),
+    [signedState.decisions, effectiveFindings]
   );
 
   useEffect(() => {
@@ -365,6 +390,7 @@ export function useBriefWorkspace() {
         editedChecklist,
         editedQuestions,
         builderResolutions,
+        signedResolutions,
         baseline,
         webhookUrl,
       };
@@ -381,6 +407,7 @@ export function useBriefWorkspace() {
     editedChecklist,
     editedQuestions,
     builderResolutions,
+    signedResolutions,
     baseline,
     webhookUrl,
   ]);
@@ -426,6 +453,8 @@ export function useBriefWorkspace() {
     setSourceChannel('manual');
     setSourceMeta({});
     setBuilderResolutions({});
+    setSignedResolutions({});
+    setBaseline(null);
     setEditedBrief(EMPTY_BRIEF);
     setEditedChecklist([]);
     setRawRequest(sample.text);
@@ -435,15 +464,23 @@ export function useBriefWorkspace() {
     setSourceChannel('manual');
     setSourceMeta({});
     setBuilderResolutions({});
+    setSignedResolutions({});
+    setBaseline(null);
     setRawRequest('');
   };
 
   const handleResetEdits = () => {
     setBuilderResolutions({});
+    setSignedResolutions({});
     setEditedBrief(analysis.brief);
     setEditedChecklist(analysis.checklist);
     setEditedQuestions(analysis.questions);
     showToast('Reset brief, checklist, and questions');
+  };
+
+  const handleClearBaseline = () => {
+    setBaseline(null);
+    showToast('Cleared saved project plan');
   };
 
   const resolveDecisionInline = (
@@ -574,6 +611,20 @@ export function useBriefWorkspace() {
     setEditedChecklist(updatedChecklist);
 
     const resolvedSet = new Set(resolvedKeys);
+    setSignedResolutions((prev) => {
+      const next = { ...prev };
+      for (const ans of submission.answers) {
+        if (ans.selectedValue.trim()) {
+          next[ans.decisionKey] = {
+            value: ans.note?.trim()
+              ? `${ans.selectedValue} (${ans.note.trim()})`
+              : ans.selectedValue,
+            signedOffBy: submission.respondentName,
+          };
+        }
+      }
+      return next;
+    });
     setBuilderResolutions((prev) => {
       const next = { ...prev };
       for (const k of resolvedSet) delete next[k];
@@ -683,6 +734,8 @@ export function useBriefWorkspace() {
       return;
     }
     setBuilderResolutions({});
+    setSignedResolutions({});
+    setBaseline(null);
     setEditedBrief(EMPTY_BRIEF);
     setEditedChecklist([]);
     setEditedQuestions([]);
@@ -735,6 +788,10 @@ export function useBriefWorkspace() {
     decisionCardOpen,
     setDecisionCardOpen,
     highlightSpans,
+    effectiveDecisions: signedState.decisions,
+    effectiveFindings,
+    openBlockersCount: signedState.openBlockers.length,
+    polishNotesCount: signedState.polishNotes.length,
     cardQuestions,
     handleCopy,
     handleCiteClick,
@@ -747,6 +804,7 @@ export function useBriefWorkspace() {
     toggleQuestionForDecision,
     handleDropFile,
     handleLockBaseline,
+    handleClearBaseline,
     handleLoadScopeCreepDemo,
     handleDecisionCardSubmit,
     handleSendWebhook,

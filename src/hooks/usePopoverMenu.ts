@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 
-/** Shared popover menu controller: tracks viewport edge alignment, outside pointer dismissal, and Escape focus restore. */
+/** Shared popover menu controller: tracks container/viewport fit (left/right & dropup) and Escape/outside dismissal. */
 export function usePopoverMenu() {
   const [open, setOpen] = useState(false);
   const [alignRight, setAlignRight] = useState(true);
+  const [openUpward, setOpenUpward] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
 
@@ -41,6 +42,9 @@ export function usePopoverMenu() {
       const spaceRight = boundsRight - rect.left;
       const spaceLeft = rect.right - boundsLeft;
       setAlignRight(spaceRight < 270 && spaceLeft >= spaceRight);
+
+      const spaceBelow = window.innerHeight - rect.bottom;
+      setOpenUpward(spaceBelow < 340 && rect.top > spaceBelow);
     }
     setOpen((v) => !v);
   };
@@ -49,6 +53,7 @@ export function usePopoverMenu() {
     open,
     setOpen,
     alignRight,
+    openUpward,
     wrapRef,
     triggerRef,
     toggle,

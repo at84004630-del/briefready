@@ -1,10 +1,10 @@
 import { useState, type DragEvent } from 'react';
 import {
   ArrowRight,
+  Check,
   CheckSquare,
   Eraser,
   FileCheck2,
-  Lock,
   Play,
   Send,
   Settings2,
@@ -50,9 +50,7 @@ export function App() {
     ? ws.analysis.rawRequest.trim().split(/\s+/).length
     : 0;
 
-  const openGapsCount = ws.analysis.findings.filter(
-    (f) => f.status === 'Missing' || f.status === 'Unclear'
-  ).length;
+  const openGapsCount = ws.openBlockersCount;
   const settledFieldsCount = ws.editedBrief.fields.filter((f) => !f.isTbc).length;
   const computedReadinessPct =
     ws.editedBrief.fields.length > 0
@@ -121,7 +119,7 @@ export function App() {
               className={`mode-btn ${ws.appMode === 'followup' ? 'active' : ''}`}
               onClick={() => ws.setAppMode('followup')}
             >
-              {ws.baseline && <Lock size={12} />}
+              {ws.baseline && <ShieldCheck size={12} color="var(--emerald)" />}
               2. Catch Scope Creep
             </button>
           </div>
@@ -223,6 +221,11 @@ export function App() {
                   <button
                     type="button"
                     className="btn"
+                    style={{
+                      background: 'var(--emerald-soft)',
+                      borderColor: 'var(--emerald-border)',
+                      color: 'var(--emerald)',
+                    }}
                     onClick={() => ws.handleSelectSample('clinic-mixed')}
                   >
                     <Play size={12} /> See Live Example
@@ -295,7 +298,7 @@ export function App() {
               >
                 <div className="sheet-header">
                   <h2 className="sheet-title">
-                    <span>1. Client’s Request</span>
+                    <span>Client’s Request</span>
                     {ws.sourceChannel !== 'manual' && (
                       <span className="badge badge-cobalt">{CHANNEL_LABELS[ws.sourceChannel]}</span>
                     )}
@@ -376,15 +379,24 @@ export function App() {
                     className={`tab-btn ${ws.activeTab === 'clarify' ? 'active' : ''}`}
                     onClick={() => ws.setActiveTab('clarify')}
                   >
-                    1. Clarify Gaps
-                    <span className="tab-count">{openGapsCount}</span>
+                    Clarify Gaps
+                    {openGapsCount === 0 && ws.editedBrief.fields.length > 0 ? (
+                      <span
+                        className="tab-count"
+                        style={{ background: 'var(--emerald-soft)', color: 'var(--emerald)' }}
+                      >
+                        <Check size={10} style={{ verticalAlign: 'middle' }} />
+                      </span>
+                    ) : (
+                      <span className="tab-count">{openGapsCount}</span>
+                    )}
                   </button>
                   <button
                     type="button"
                     className={`tab-btn ${ws.activeTab === 'brief' ? 'active' : ''}`}
                     onClick={() => ws.setActiveTab('brief')}
                   >
-                    2. Final Brief
+                    Final Brief
                     <span className="tab-count">
                       {settledFieldsCount}/{ws.editedBrief.fields.length || 0}
                     </span>
@@ -394,8 +406,8 @@ export function App() {
                 <div className="sheet-body">
                   {ws.activeTab === 'clarify' && (
                     <AuditPanel
-                      findings={ws.analysis.findings}
-                      decisions={ws.analysis.decisions}
+                      findings={ws.effectiveFindings}
+                      decisions={ws.effectiveDecisions}
                       contradictions={ws.analysis.contradictions}
                       ambiguitySpread={ws.analysis.ambiguitySpread}
                       domain={ws.analysis.domain}
@@ -445,6 +457,7 @@ export function App() {
                       onDownload={ws.handleDownloadBrief}
                       onReset={ws.handleResetEdits}
                       onLockBaseline={() => ws.handleLockBaseline()}
+                      onGoToScopeCreep={() => ws.setAppMode('followup')}
                       checklistSlot={
                         <ChecklistPanel
                           checklist={ws.editedChecklist}
@@ -478,6 +491,7 @@ export function App() {
                 briefTitle={ws.editedBrief.title}
                 sourceMeta={ws.sourceMeta}
                 onLockBaseline={() => ws.handleLockBaseline()}
+                onClearBaseline={ws.handleClearBaseline}
                 onTryDemo={ws.handleLoadScopeCreepDemo}
                 onBackToScope={() => ws.setAppMode('scope')}
                 onCopy={ws.handleCopy}

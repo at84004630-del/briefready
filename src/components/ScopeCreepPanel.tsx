@@ -72,6 +72,7 @@ interface ScopeCreepPanelProps {
   briefTitle?: string;
   sourceMeta?: { sender?: string; subject?: string };
   onLockBaseline: () => void;
+  onClearBaseline?: () => void;
   onTryDemo?: () => void;
   onBackToScope?: () => void;
   onCopy: (text: string, label: string) => void;
@@ -84,6 +85,7 @@ export const ScopeCreepPanel: React.FC<ScopeCreepPanelProps> = ({
   briefTitle,
   sourceMeta,
   onLockBaseline,
+  onClearBaseline,
   onTryDemo,
   onBackToScope,
   onCopy,
@@ -116,9 +118,16 @@ export const ScopeCreepPanel: React.FC<ScopeCreepPanelProps> = ({
 
         <div style={{ display: 'flex', justifyContent: 'center', gap: '0.55rem', flexWrap: 'wrap' }}>
           {hasRequest ? (
-            <button type="button" className="btn btn-emerald" onClick={onLockBaseline}>
-              <Lock size={14} /> Save Current Project Plan →
-            </button>
+            <>
+              <button type="button" className="btn btn-emerald" onClick={onLockBaseline}>
+                <Lock size={14} /> Save Current Project Plan →
+              </button>
+              {onBackToScope && (
+                <button type="button" className="btn" onClick={onBackToScope}>
+                  <ArrowLeft size={14} /> Back to Step 1
+                </button>
+              )}
+            </>
           ) : (
             <>
               {onTryDemo && (
@@ -155,9 +164,16 @@ export const ScopeCreepPanel: React.FC<ScopeCreepPanelProps> = ({
             Saved Project Plan ({baseline.lockedAt})
             {baseline.respondentName && ` · Signed off by ${baseline.respondentName}`}
           </div>
-          <button type="button" className="btn btn-sm" onClick={onLockBaseline}>
-            Update Saved Plan
-          </button>
+          <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap', alignItems: 'center' }}>
+            <button type="button" className="btn btn-sm" onClick={onLockBaseline}>
+              Update Saved Plan
+            </button>
+            {onClearBaseline && (
+              <button type="button" className="text-link-btn" onClick={onClearBaseline}>
+                Clear Plan
+              </button>
+            )}
+          </div>
         </div>
         <div style={{ fontSize: '0.78rem', color: 'var(--ink-secondary)', marginTop: '0.35rem' }}>
           <strong>What you agreed to build:</strong>{' '}

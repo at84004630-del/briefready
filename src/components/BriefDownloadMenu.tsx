@@ -44,7 +44,7 @@ export const BriefDownloadMenu: React.FC<BriefDownloadMenuProps> = ({
   disabled = false,
   onSelectFormat,
 }) => {
-  const { open, setOpen, alignRight, wrapRef, triggerRef, toggle } = usePopoverMenu();
+  const { open, setOpen, alignRight, openUpward, wrapRef, triggerRef, toggle } = usePopoverMenu();
 
   const renderIcon = (kind: 'pdf' | 'doc' | 'txt' | 'md') => {
     switch (kind) {
@@ -77,7 +77,7 @@ export const BriefDownloadMenu: React.FC<BriefDownloadMenuProps> = ({
 
       {open && (
         <div
-          className={`send-menu-popover ${alignRight ? 'is-right' : 'is-left'}`}
+          className={`send-menu-popover ${alignRight ? 'is-right' : 'is-left'} ${openUpward ? 'is-up' : ''}`}
           role="menu"
           aria-label="Download Brief formats"
         >

@@ -137,6 +137,9 @@ export const VerbatimViewer: React.FC<VerbatimViewerProps> = ({
           <span className="swatch" style={{ background: 'var(--slate-bg)', borderBottom: '2px solid #64748b' }} />
           Not wanted
         </span>
+        <span style={{ marginLeft: 'auto', fontSize: '0.7rem', color: 'var(--ink-muted)' }}>
+          Click any quote to inspect
+        </span>
       </div>
     </div>
   );

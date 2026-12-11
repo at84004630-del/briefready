@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  ArrowRight,
   Check,
   ChevronDown,
   ChevronUp,
@@ -46,6 +47,7 @@ interface BriefEditorProps {
   onDownload: (format: BriefDownloadFormat) => void;
   onReset: () => void;
   onLockBaseline: () => void;
+  onGoToScopeCreep?: () => void;
 }
 
 type ListSectionKey = 'deliverables' | 'features' | 'constraints' | 'responsibilities' | 'exclusions';
@@ -100,6 +102,7 @@ export const BriefEditor: React.FC<BriefEditorProps> = ({
   onDownload,
   onReset,
   onLockBaseline,
+  onGoToScopeCreep,
 }) => {
   const [newItemText, setNewItemText] = useState<Record<ListSectionKey, string>>({
     deliverables: '',
@@ -222,7 +225,7 @@ export const BriefEditor: React.FC<BriefEditorProps> = ({
               ? openTotal > 0
                 ? `Locked v1 (${openTotal} open)`
                 : 'Locked v1'
-              : 'Lock Scope'}
+              : 'Lock v1 Scope'}
           </button>
           <button
             type="button"
@@ -241,6 +244,27 @@ export const BriefEditor: React.FC<BriefEditorProps> = ({
           />
         </div>
       </div>
+
+      {isBaselineLocked && openTotal === 0 && onGoToScopeCreep && (
+        <div
+          className="verdict-callout is-ready"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: '0.55rem',
+            marginBottom: '0.85rem',
+          }}
+        >
+          <div style={{ fontSize: '0.82rem', color: 'var(--ink)' }}>
+            <strong>v1 scope locked!</strong> Next: test any follow-up email or Slack message for unpaid extra work.
+          </div>
+          <button type="button" className="btn btn-sm btn-emerald" onClick={onGoToScopeCreep}>
+            Catch Scope Creep <ArrowRight size={12} />
+          </button>
+        </div>
+      )}
 
       {/* Document Header */}
       <div className="doc-block">

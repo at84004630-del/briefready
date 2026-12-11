@@ -531,6 +531,50 @@ export const DECISION_CARD_TEMPLATES: Record<
   },
 };
 
+export function getContextualDecisionOptions(
+  decisionKey: DecisionDimensionKey,
+  findings: AuditFinding[]
+): DecisionCardQuestion['options'] {
+  const baseOptions = DECISION_CARD_TEMPLATES[decisionKey].options;
+  const excludedText = findings
+    .filter((f) => f.status === 'OutOfScope')
+    .map((f) => `${f.citation?.quote ?? ''} ${f.title}`.toLowerCase())
+    .join(' ');
+
+  if (!excludedText) return baseOptions;
+
+  if (decisionKey === 'tech_hosting') {
+    const noWordPress = /\bwordpress\b/.test(excludedText);
+    const noWebflow = /\bwebflow\b/.test(excludedText);
+    if (!noWordPress && !noWebflow) return baseOptions;
+
+    return baseOptions.map((opt) => {
+      if (!opt.label.includes('WordPress') && !opt.label.includes('Webflow')) return opt;
+      if (noWordPress && !noWebflow) {
+        return {
+          label: 'Self-Editable CMS (Webflow)',
+          value: 'No-code / CMS platform (Webflow)',
+          hint: 'Visual CMS without excluded stack',
+        };
+      }
+      if (noWebflow && !noWordPress) {
+        return {
+          label: 'Self-Editable CMS (WordPress)',
+          value: 'Managed CMS platform (WordPress)',
+          hint: 'Managed CMS without excluded stack',
+        };
+      }
+      return {
+        label: 'Headless / Light Admin Panel',
+        value: 'Lightweight content editor without WordPress or Webflow',
+        hint: 'Respects platform exclusions',
+      };
+    });
+  }
+
+  return baseOptions;
+}
+
 export function applyBuilderResolutionsToBrief(
   brief: DraftBrief,
   resolutions: Partial<Record<DecisionDimensionKey, { value: string; label: string }>>
@@ -587,10 +631,82 @@ export function buildDecisionCardQuestions(
           `Please confirm your preference for ${d.label.toLowerCase()}.`,
         triggeredByQuote: d.citation?.quote,
         inputType: tpl.inputType,
-        options: tpl.options,
+        options: getContextualDecisionOptions(d.key, findings),
         scopeDisclaimer: tpl.disclaimer,
       };
     });
+}
+
+export function mergeSignedOffState(
+  findings: AuditFinding[],
+  decisions: DecisionDimension[],
+  brief: DraftBrief,
+  signedResolutions: Partial<Record<DecisionDimensionKey, { value: string; signedOffBy: string }>> = {}
+): {
+  decisions: DecisionDimension[];
+  openBlockers: AuditFinding[];
+  polishNotes: AuditFinding[];
+  resolvedFindings: AuditFinding[];
+} {
+  const signedByDecision = new Map<DecisionDimensionKey, { value: string; signedOffBy: string }>();
+  for (const [k, v] of Object.entries(signedResolutions)) {
+    if (v?.signedOffBy) {
+      signedByDecision.set(k as DecisionDimensionKey, v);
+    }
+  }
+  for (const field of brief.fields) {
+    if (field.key === 'projectSummary' || !field.signedOffBy) continue;
+    const decEntry = (Object.keys(DECISION_CARD_TEMPLATES) as DecisionDimensionKey[]).find(
+      (k) => DECISION_CARD_TEMPLATES[k].briefFieldKey === field.key
+    );
+    if (decEntry && !signedByDecision.has(decEntry)) {
+      signedByDecision.set(decEntry, { value: field.value, signedOffBy: field.signedOffBy });
+    }
+  }
+
+  const mergedDecisions = decisions.map((d) => {
+    const signed = signedByDecision.get(d.key);
+    if (!signed) return d;
+    return {
+      ...d,
+      status: 'Confirmed' as const,
+      summary: `${signed.value} (Signed off by ${signed.signedOffBy})`,
+    };
+  });
+
+  const decisionStatus = new Map(mergedDecisions.map((d) => [d.key, d.status]));
+  const allCoreSettled = mergedDecisions.every((d) => d.status === 'Confirmed');
+
+  const openBlockers: AuditFinding[] = [];
+  const polishNotes: AuditFinding[] = [];
+  const resolvedFindings: AuditFinding[] = [];
+
+  for (const f of findings) {
+    if (f.status === 'Confirmed' || f.status === 'OutOfScope') {
+      resolvedFindings.push(f);
+      continue;
+    }
+
+    const signed = f.decisionKey ? signedByDecision.get(f.decisionKey) : undefined;
+    if (signed) {
+      resolvedFindings.push({
+        ...f,
+        status: 'Confirmed',
+        detail: `Resolved & signed off by ${signed.signedOffBy}: ${signed.value}`,
+        suggestedQuestion: undefined,
+      });
+      continue;
+    }
+
+    const decAlreadyConfirmed = f.decisionKey ? decisionStatus.get(f.decisionKey) === 'Confirmed' : false;
+    if (allCoreSettled && decAlreadyConfirmed) {
+      polishNotes.push(f);
+    } else {
+      openBlockers.push(f);
+    }
+  }
+
+  return { decisions: mergedDecisions, openBlockers, polishNotes, resolvedFindings };
 }
 
 export function applyClientSubmission(

@@ -22,10 +22,22 @@ import type {
   DecisionDimension,
   DecisionDimensionKey,
   DomainPackKey,
+  FindingCategory,
   RequirementStatus,
 } from '../engine/types';
-import { DECISION_CARD_TEMPLATES } from '../engine/briefBuilder';
+import { getContextualDecisionOptions } from '../engine/briefBuilder';
 import { DOMAIN_PACKS } from '../engine/lexicon';
+
+const CATEGORY_LABELS: Record<FindingCategory, string> = {
+  Deliverable: 'Deliverable',
+  Feature: 'Feature',
+  Constraint: 'Constraint',
+  Timeline: 'Timeline',
+  Responsibility: 'Responsibility',
+  AudienceGoal: 'Audience & Goal',
+  Decision: 'Decision',
+  Exclusion: 'Exclusion',
+};
 
 interface AuditPanelProps {
   findings: AuditFinding[];
@@ -80,6 +92,7 @@ export const AuditPanel: React.FC<AuditPanelProps> = ({
   const [filter, setFilter] = useState<StatusView>('Open');
   const [showMatrix, setShowMatrix] = useState(false);
   const [showVerifiedDrawer, setShowVerifiedDrawer] = useState(false);
+  const [showPolishDrawer, setShowPolishDrawer] = useState(false);
   const [showQuestionsDrawer, setShowQuestionsDrawer] = useState(false);
   const [expandedGapId, setExpandedGapId] = useState<string | null>(null);
 
@@ -87,19 +100,31 @@ export const AuditPanel: React.FC<AuditPanelProps> = ({
     .slice()
     .sort((a, b) => STATUS_PRIORITY[a.status] - STATUS_PRIORITY[b.status]);
 
-  const openFindings = sortedFindings.filter(
+  const allCoreSettled = decisions.length > 0 && decisions.every((d) => d.status === 'Confirmed');
+  const decisionStatusMap = new Map(decisions.map((d) => [d.key, d.status]));
+
+  const allOpenFindings = sortedFindings.filter(
     (f) => f.status === 'Missing' || f.status === 'Unclear'
   );
+  const polishFindings = allCoreSettled
+    ? allOpenFindings.filter((f) => Boolean(f.decisionKey && decisionStatusMap.get(f.decisionKey) === 'Confirmed'))
+    : [];
+  const polishIds = new Set(polishFindings.map((f) => f.id));
+  const openFindings = allOpenFindings.filter((f) => !polishIds.has(f.id));
   const confirmedFindings = sortedFindings.filter((f) => f.status === 'Confirmed');
   const excludedFindings = sortedFindings.filter((f) => f.status === 'OutOfScope');
   const verifiedFindings = [...excludedFindings, ...confirmedFindings];
 
-  // Auto-open drawers if the user clicked a Confirmed/Excluded highlight span on the left
+  // Auto-open drawers if the user clicked a Confirmed/Excluded/Polish highlight span on the left
   useEffect(() => {
     if (highlightedFindingIds.length === 0) return;
     const hitVerified = verifiedFindings.some((f) => highlightedFindingIds.includes(f.id));
     if (hitVerified) {
       setShowVerifiedDrawer(true);
+    }
+    const hitPolish = polishFindings.some((f) => highlightedFindingIds.includes(f.id));
+    if (hitPolish) {
+      setShowPolishDrawer(true);
     }
   }, [highlightedFindingIds]);
 
@@ -190,14 +215,14 @@ export const AuditPanel: React.FC<AuditPanelProps> = ({
     const resolution = decKey ? builderResolutions[decKey] : undefined;
     const isOpenGap = (f.status === 'Missing' || f.status === 'Unclear') && Boolean(decKey);
     const matchingQ = decKey ? questions.find((q) => q.decisionKey === decKey) : undefined;
-    const presetOptions = decKey ? DECISION_CARD_TEMPLATES[decKey]?.options ?? [] : [];
+    const presetOptions = decKey ? getContextualDecisionOptions(decKey, findings) : [];
     const isExpanded = expandedGapId === f.id;
 
     return (
       <article key={f.id} className={`finding-row ${isHl ? 'highlighted' : ''}`}>
         <div className="finding-meta">
           {renderStatusLabel(f.status, Boolean(isOpenGap && resolution))}
-          <span style={{ color: 'var(--ink-muted)' }}>· {f.category}</span>
+          <span style={{ color: 'var(--ink-muted)' }}>· {CATEGORY_LABELS[f.category]}</span>
           {isOpenGap && resolution && (
             <span className="badge badge-draft">Needs client sign-off</span>
           )}
@@ -406,9 +431,10 @@ export const AuditPanel: React.FC<AuditPanelProps> = ({
           <button
             type="button"
             className="text-link-btn"
+            aria-expanded={showMatrix}
             onClick={() => setShowMatrix((v) => !v)}
           >
-            {settledCount}/9 {showMatrix ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+            {settledCount}/9 Checks {showMatrix ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
           </button>
         </div>
       </div>
@@ -442,10 +468,34 @@ export const AuditPanel: React.FC<AuditPanelProps> = ({
 
       {displayedList.length === 0 ? (
         <div style={{ padding: '1.25rem 0.5rem', textAlign: 'center', fontSize: '0.84rem', color: 'var(--emerald)', fontWeight: 600 }}>
-          No open gaps remaining here! Head to Final Brief to lock &amp; send.
+          {polishFindings.length > 0
+            ? 'All 9 core scope decisions settled! Optional style wording notes are tucked below.'
+            : 'No open gaps remaining here! Head to Final Brief to lock & send.'}
         </div>
       ) : (
         <div className="finding-list">{displayedList.map(renderFindingCard)}</div>
+      )}
+
+      {filter === 'Open' && polishFindings.length > 0 && (
+        <div style={{ marginTop: '0.45rem' }}>
+          <button
+            type="button"
+            className="confirmed-drawer-btn"
+            onClick={() => setShowPolishDrawer((v) => !v)}
+          >
+            <span>Optional Clarity Notes ({polishFindings.length} style/UX phrases)</span>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
+              {showPolishDrawer ? 'Hide' : 'Show'}
+              {showPolishDrawer ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+            </span>
+          </button>
+
+          {showPolishDrawer && (
+            <div className="finding-list" style={{ marginTop: '0.25rem' }}>
+              {polishFindings.map(renderFindingCard)}
+            </div>
+          )}
+        </div>
       )}
 
       {filter === 'Open' && verifiedFindings.length > 0 && (

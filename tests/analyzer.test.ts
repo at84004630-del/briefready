@@ -3,6 +3,9 @@ import { analyzeProjectRequest, buildHighlightSpans } from '../src/engine/analyz
 import {
   applyBuilderResolutionsToBrief,
   applyClientSubmission,
+  buildDecisionCardQuestions,
+  getContextualDecisionOptions,
+  mergeSignedOffState,
 } from '../src/engine/briefBuilder';
 import {
   exportBriefMarkdown,
@@ -221,5 +224,48 @@ describe('BriefReady deterministic analyzer', () => {
     expect(signedField?.draftByBuilder).toBe(false);
     expect(signedField?.isTbc).toBe(false);
     expect(signedField?.signedOffBy).toBe('Priya Nair');
+  });
+
+  it('filters excluded WordPress out of Decision Card options and syncs Clarify Gaps after sign-off', () => {
+    const clinicReq =
+      'Hi! We need a 5-page marketing website for our dental clinic by April 18, 2026. Pages needed: Home, Services, Our Dentists, Pricing, and Contact. Patients should be able to book appointments via Calendly and submit an insurance inquiry form. Do NOT use WordPress and no blog. We already have our logo and brand colors, and our office manager will write all copy by March 25. Keep the design clean and user-friendly. Built in Webflow or React, under $4,500, mobile responsive. Hosting and maintenance details TBD.';
+    const res = analyzeProjectRequest(clinicReq);
+
+    const techOpts = getContextualDecisionOptions('tech_hosting', res.findings);
+    expect(techOpts.some((o) => o.label.includes('WordPress'))).toBe(false);
+    expect(techOpts.some((o) => o.label.includes('Webflow'))).toBe(true);
+
+    const cardQs = buildDecisionCardQuestions(res.decisions, res.findings);
+    const techQ = cardQs.find((q) => q.decisionKey === 'tech_hosting');
+    expect(techQ?.options.some((o) => o.label.includes('WordPress'))).toBe(false);
+
+    const { updatedBrief } = applyClientSubmission(res.brief, res.checklist, {
+      respondentName: 'Judge Test',
+      submittedAt: '12/12/2026',
+      answers: [
+        {
+          questionId: 'dc-tech_hosting',
+          decisionKey: 'tech_hosting',
+          briefFieldKey: 'techHosting',
+          topic: 'Platform',
+          selectedValue: 'Builder recommends optimal stack after scope confirmation',
+        },
+        {
+          questionId: 'dc-maintenance_revisions',
+          decisionKey: 'maintenance_revisions',
+          briefFieldKey: 'postLaunch',
+          topic: 'Approvals',
+          selectedValue: 'One designated approver signs off at wireframe and pre-launch gates',
+        },
+      ],
+    });
+
+    const synced = mergeSignedOffState(res.findings, res.decisions, updatedBrief, {
+      tech_hosting: { value: 'Builder recommends optimal stack', signedOffBy: 'Judge Test' },
+      maintenance_revisions: { value: 'Single approver', signedOffBy: 'Judge Test' },
+    });
+    expect(synced.decisions.every((d) => d.status === 'Confirmed')).toBe(true);
+    expect(synced.openBlockers.length).toBe(0);
+    expect(synced.polishNotes.length).toBeGreaterThanOrEqual(1);
   });
 });

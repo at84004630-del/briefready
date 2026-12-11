@@ -386,7 +386,7 @@ select {
   background: var(--surface);
   color: var(--ink);
   white-space: nowrap;
-  transition: background-color 0.14s ease, border-color 0.14s ease;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
 }
 
 .btn:hover:not(:disabled) {
@@ -1452,6 +1452,11 @@ dialog.editorial-dialog::backdrop {
 
 .send-menu-popover.is-left {
   left: 0;
+}
+
+.send-menu-popover.is-up {
+  top: auto;
+  bottom: calc(100% + 6px);
 }
 
 @media (max-width: 540px) {

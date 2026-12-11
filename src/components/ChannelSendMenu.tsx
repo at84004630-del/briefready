@@ -36,7 +36,7 @@ export const ChannelSendMenu: React.FC<ChannelSendMenuProps> = ({
   disabled = false,
   onNotify,
 }) => {
-  const { open, setOpen, alignRight, wrapRef, triggerRef, toggle } = usePopoverMenu();
+  const { open, setOpen, alignRight, openUpward, wrapRef, triggerRef, toggle } = usePopoverMenu();
 
   const handleChannelClick = (channel: ExportChannel) => {
     setOpen(false);
@@ -70,7 +70,7 @@ export const ChannelSendMenu: React.FC<ChannelSendMenuProps> = ({
 
       {open && (
         <div
-          className={`send-menu-popover ${alignRight ? 'is-right' : 'is-left'}`}
+          className={`send-menu-popover ${alignRight ? 'is-right' : 'is-left'} ${openUpward ? 'is-up' : ''}`}
           role="menu"
           aria-label={`${label} channels`}
         >
