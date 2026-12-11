@@ -169,6 +169,19 @@ export function extractConfirmedAndUnclear(rawText: string): AuditFinding[] {
   const seenSpans = new Set<string>();
   let idCounter = 1;
 
+  // Detect dual-platform choices ("Webflow or React") upfront so neither option is flagged as Confirmed
+  const orTechRegex =
+    /\b(WordPress|Webflow|Shopify|React|Next\.?js|Vue|Angular|Framer|Wix)\s+or\s+(WordPress|Webflow|Shopify|React|Next\.?js|Vue|Angular|Framer|Wix)\b/gi;
+  const unsettledTechSpans: Array<{ start: number; end: number; quote: string }> = [];
+  let preOrMatch: RegExpExecArray | null;
+  while ((preOrMatch = orTechRegex.exec(rawText)) !== null) {
+    unsettledTechSpans.push({
+      start: preOrMatch.index,
+      end: preOrMatch.index + preOrMatch[0].length,
+      quote: preOrMatch[0],
+    });
+  }
+
   for (const spec of CONFIRMED_PATTERNS) {
     spec.regex.lastIndex = 0;
     let match: RegExpExecArray | null;
@@ -192,6 +205,13 @@ export function extractConfirmedAndUnclear(rawText: string): AuditFinding[] {
           end <= f.citation.end
       );
       if (spec.id === 'core-artifact' && overlapsSpecific) {
+        continue;
+      }
+
+      if (
+        spec.id === 'explicit-tech' &&
+        unsettledTechSpans.some((u) => start >= u.start && end <= u.end)
+      ) {
         continue;
       }
 
@@ -342,12 +362,8 @@ export function extractConfirmedAndUnclear(rawText: string): AuditFinding[] {
   }
 
   // Multi-option tech ambiguity like "Webflow or React"
-  const orTechRegex = /\b(WordPress|Webflow|Shopify|React|Next\.?js|Vue|Angular|Framer|Wix)\s+or\s+(WordPress|Webflow|Shopify|React|Next\.?js|Vue|Angular|Framer|Wix)\b/gi;
-  let orMatch: RegExpExecArray | null;
-  while ((orMatch = orTechRegex.exec(rawText)) !== null) {
-    const quote = orMatch[0];
-    const start = orMatch.index;
-    const citation = makeCitation(rawText, start, quote);
+  for (const u of unsettledTechSpans) {
+    const citation = makeCitation(rawText, u.start, u.quote);
     findings.push({
       id: `f-${idCounter++}`,
       status: 'Unclear',

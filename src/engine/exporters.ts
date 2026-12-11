@@ -7,59 +7,119 @@ import type {
   DraftBrief,
 } from './types';
 
-function formatBriefItemsText(items: BriefItem[], emptyText = '- To be confirmed'): string {
-  if (items.length === 0) return emptyText;
-  return items
-    .map((item) => {
-      const cite = item.citation ? ` (Source: "${item.citation.quote}")` : '';
-      return `- ${item.text}${cite}`;
-    })
-    .join('\n');
+function capitalizeLine(s: string): string {
+  const t = s.trim();
+  if (!t) return t;
+  return t.charAt(0).toUpperCase() + t.slice(1);
 }
 
-export function exportBriefMarkdown(brief: DraftBrief, rawRequest: string): string {
+function formatCleanBullets(items: BriefItem[], emptyText = '- To be confirmed'): string {
+  if (items.length === 0) return emptyText;
+  const seen = new Set<string>();
+  const lines: string[] = [];
+  for (const item of items) {
+    const clean = capitalizeLine(item.text);
+    const key = clean.toLowerCase();
+    if (!clean || seen.has(key)) continue;
+    seen.add(key);
+    lines.push(`- ${clean}`);
+  }
+  return lines.length > 0 ? lines.join('\n') : emptyText;
+}
+
+export function exportBriefMarkdown(
+  brief: DraftBrief,
+  rawRequest: string,
+  baseline: BaselineSnapshot | null = null,
+  openQuestions: ClientQuestion[] = []
+): string {
+  const openFieldsCount = brief.fields.filter((f) => f.isTbc || f.draftByBuilder).length;
+  const overviewField = brief.fields.find((f) => f.key === 'projectSummary');
+  const detailFields = brief.fields.filter((f) => f.key !== 'projectSummary');
+
+  const statusLine = baseline
+    ? `Agreed Scope (${baseline.lockedAt})${baseline.respondentName ? ` · Signed off by ${baseline.respondentName}` : ''}`
+    : openFieldsCount === 0
+      ? 'Scope Ready (Pending final sign-off)'
+      : `Draft Scope (${openFieldsCount} item${openFieldsCount === 1 ? '' : 's'} still To be confirmed)`;
+
   const lines: string[] = [
     `# ${brief.title}`,
     '',
-    '> Generated strictly from confirmed client statements & signed Decision Card inputs. Unsettled fields remain **To be confirmed**.',
-    '',
-    '## Original Request (Verbatim)',
-    '```text',
-    rawRequest.trim(),
-    '```',
+    `**Status:** ${statusLine}`,
     '',
   ];
 
-  for (const field of brief.fields) {
-    lines.push(`## ${field.label}`);
-    lines.push(field.value);
-    if (field.signedOffBy) {
-      lines.push(`*Client sign-off:* ${field.signedOffBy} (${field.signedOffAt ?? 'Confirmed'})`);
-    } else if (field.citations.length > 0) {
-      lines.push(`*Confirmed from:* ${field.citations.map((c) => `"${c.quote}"`).join(', ')}`);
-    }
+  if (overviewField && overviewField.value) {
+    lines.push('## Overview');
+    lines.push(overviewField.value);
     lines.push('');
   }
 
-  lines.push('## Confirmed Deliverables');
-  lines.push(formatBriefItemsText(brief.deliverables));
-  lines.push('');
+  lines.push('## Scope & Deliverables');
+  if (brief.deliverables.length > 0 || brief.features.length > 0) {
+    if (brief.deliverables.length > 0) {
+      lines.push('**Deliverables:**');
+      lines.push(formatCleanBullets(brief.deliverables));
+      lines.push('');
+    }
+    if (brief.features.length > 0) {
+      lines.push('**Interactive Features:**');
+      lines.push(formatCleanBullets(brief.features));
+      lines.push('');
+    }
+  } else {
+    lines.push('- To be confirmed');
+    lines.push('');
+  }
 
-  lines.push('## Confirmed Functional Features');
-  lines.push(formatBriefItemsText(brief.features));
-  lines.push('');
+  lines.push('## Timeline, Budget, Tech & Responsibilities');
+  for (const field of detailFields) {
+    if (field.isTbc) {
+      lines.push(`- **${field.label}:** To be confirmed`);
+    } else if (field.signedOffBy) {
+      lines.push(`- **${field.label}:** ${field.value} *(Signed off by ${field.signedOffBy})*`);
+    } else if (field.draftByBuilder) {
+      lines.push(`- **${field.label}:** ${stripDraftSuffix(field.value)} *(Builder draft — needs confirmation)*`);
+    } else {
+      lines.push(`- **${field.label}:** ${field.value}`);
+    }
+  }
 
-  lines.push('## Confirmed Constraints & Standards');
-  lines.push(formatBriefItemsText(brief.constraints));
-  lines.push('');
-
-  lines.push('## Client & Team Responsibilities');
-  lines.push(formatBriefItemsText(brief.responsibilities));
+  const nonBudgetConstraints = brief.constraints.filter(
+    (c) =>
+      !/^[$£€₹]|^(?:under|up to|max|around)\s+[$£€₹\d]/i.test(c.text.trim()) &&
+      !/\b(logo|brand\s+(?:colors|guidelines|kit|book))\b/i.test(c.text)
+  );
+  for (const c of nonBudgetConstraints) {
+    lines.push(`- **Standard / Constraint:** ${capitalizeLine(c.text)}`);
+  }
+  for (const r of brief.responsibilities) {
+    lines.push(`- **Responsibility:** ${capitalizeLine(r.text)}`);
+  }
   lines.push('');
 
   if (brief.exclusions.length > 0) {
-    lines.push('## Explicitly Out of Scope (Client Exclusions)');
-    lines.push(formatBriefItemsText(brief.exclusions, '- None specified'));
+    lines.push('## Explicitly Out of Scope');
+    lines.push(formatCleanBullets(brief.exclusions, '- None specified'));
+    lines.push('');
+  }
+
+  const activeQuestions = openQuestions.filter((q) => q.included);
+  if (activeQuestions.length > 0) {
+    lines.push('## Open Questions Still Needing Confirmation');
+    activeQuestions.forEach((q, idx) => {
+      lines.push(`${idx + 1}. **${q.topic}:** ${q.question}`);
+    });
+    lines.push('');
+  }
+
+  if (rawRequest.trim()) {
+    lines.push('---');
+    lines.push('');
+    lines.push('## Appendix: Original Client Request');
+    lines.push('');
+    lines.push('> ' + rawRequest.trim().split(/\r?\n/).join('\n> '));
     lines.push('');
   }
 

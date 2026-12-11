@@ -7,6 +7,7 @@ import {
   DECISION_CARD_TEMPLATES,
 } from '../engine/briefBuilder';
 import {
+  exportBriefMarkdown,
   exportFullPackageMarkdown,
   exportWebhookPayload,
 } from '../engine/exporters';
@@ -536,11 +537,11 @@ export function useBriefWorkspace() {
 
   const handleDownloadMarkdown = () => {
     downloadTextFile(
-      'briefready-draft-brief.md',
-      exportFullPackageMarkdown(buildCurrentPackage()),
+      'briefready-project-brief.md',
+      exportBriefMarkdown(editedBrief, analysis.rawRequest, baseline, editedQuestions),
       'text/markdown;charset=utf-8'
     );
-    showToast('Downloaded briefready-draft-brief.md');
+    showToast('Downloaded briefready-project-brief.md');
   };
 
   const handleImportInbound = (

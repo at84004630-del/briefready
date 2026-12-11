@@ -75,6 +75,19 @@ describe('BriefReady deterministic analyzer', () => {
     expect(techField?.isTbc).toBe(true);
     expect(techField?.value).toBe('To be confirmed');
 
+    // Tech stack options separated by "or" ("Webflow or React") must NOT be added as Confirmed constraints
+    expect(res.brief.constraints.some((c) => /^(?:webflow|react)$/i.test(c.text))).toBe(false);
+
+    // "Hosting and maintenance details TBD" must NOT trigger a duplicate copywriting question when office manager writes copy
+    const qText = res.questions.map((q) => q.question.toLowerCase()).join(' | ');
+    expect(qText).not.toContain('who will own writing the final copy');
+
+    // Brief title and audience are cleaned and human-readable
+    expect(res.brief.title).toContain('5-Page');
+    expect(res.brief.title).toContain('Marketing Website');
+    const audienceField = res.brief.fields.find((f) => f.key === 'targetAudience');
+    expect(audienceField?.value).not.toMatch(/^for\s+/i);
+
     // Timeline and budget should be confirmed
     const timelineField = res.brief.fields.find((f) => f.key === 'timeline');
     expect(timelineField?.isTbc).toBe(false);

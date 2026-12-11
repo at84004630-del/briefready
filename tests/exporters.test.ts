@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { analyzeProjectRequest } from '../src/engine/analyzer';
-import { applyBuilderResolutionsToBrief } from '../src/engine/briefBuilder';
+import { applyBuilderResolutionsToBrief, applyClientSubmission } from '../src/engine/briefBuilder';
 import {
   buildChannelComposeUrl,
   buildFinalizedBriefBundle,
   buildQuestionsBundle,
   buildReplyBundle,
+  exportBriefMarkdown,
   parseRecipientMeta,
 } from '../src/engine/exporters';
 import type { BaselineSnapshot } from '../src/engine/types';
@@ -126,5 +127,35 @@ describe('Multi-Channel Finalized Exporters', () => {
     const truncatedMailto = buildChannelComposeUrl('mailto', hugeBundle);
     expect(truncatedMailto.truncated).toBe(true);
     expect(truncatedMailto.url.length).toBeLessThanOrEqual(1800);
+  });
+
+  it('produces clean non-redundant Download .md brief without source traces or duplicate checklist', () => {
+    const req =
+      'Hi! We need a 5-page marketing website for our dental clinic by April 18, 2026. Built in Webflow or React, under $4,500. Do NOT use WordPress and no blog. Hosting and maintenance details TBD.';
+    const res = analyzeProjectRequest(req);
+    const { updatedBrief } = applyClientSubmission(res.brief, res.checklist, {
+      respondentName: 'AA',
+      submittedAt: '12/12/2026',
+      answers: [
+        {
+          questionId: 'dc-tech_hosting',
+          decisionKey: 'tech_hosting',
+          briefFieldKey: 'techHosting',
+          topic: 'Platform',
+          selectedValue: 'Builder recommends optimal stack after scope confirmation',
+        },
+      ],
+    });
+
+    const md = exportBriefMarkdown(updatedBrief, res.rawRequest, null, []);
+    expect(md).toContain('# Project Brief — 5-Page Marketing Website (Dental Clinic)');
+    expect(md).toContain('*(Signed off by AA)*');
+    expect(md).not.toContain('(Source:');
+    expect(md).not.toContain('# Deliverables & Pre-Work Checklist');
+    expect(md).not.toContain('- Webflow');
+    expect(md).not.toContain('- React');
+    expect(md.indexOf('## Appendix: Original Client Request')).toBeGreaterThan(
+      md.indexOf('## Explicitly Out of Scope')
+    );
   });
 });

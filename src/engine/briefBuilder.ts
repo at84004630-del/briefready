@@ -139,14 +139,38 @@ export function buildDraftBrief(
   const responsibilities = toBriefItems(responsibilitiesRaw);
   const exclusions = toBriefItems(excluded);
 
-  const coreArtifact = deliverablesRaw.find((d) =>
-    /Core deliverable artifact|Quantified scope/i.test(d.title)
-  );
+  const cleanAudienceText = (rawQuote: string): string => {
+    const stripped = rawQuote.replace(/^for\s+(?:our|an?|the|my)\s+/i, '').replace(/^for\s+/i, '').trim();
+    if (!stripped) return rawQuote;
+    return stripped.charAt(0).toUpperCase() + stripped.slice(1);
+  };
+
+  const formatTitleCase = (s: string) =>
+    s
+      .trim()
+      .replace(/\b([a-z])/g, (m) => m.toUpperCase());
+
+  const quantifiedArtifact = deliverablesRaw.find((d) => /Quantified scope/i.test(d.title));
+  const namedArtifact = deliverablesRaw.find((d) => /Core deliverable artifact/i.test(d.title));
+  const primaryDeliverableLabel = [
+    quantifiedArtifact?.citation?.quote,
+    namedArtifact?.citation?.quote,
+  ]
+    .filter(Boolean)
+    .join(' ')
+    .trim();
+
+  const unsettledDecisionLabels = decisions
+    .filter((d) => d.status !== 'Confirmed')
+    .map((d) => d.label.toLowerCase());
+
   const summaryText =
     rawRequest.trim().length === 0
       ? TBC
-      : coreArtifact
-        ? `Confirmed deliverable: ${coreArtifact.citation?.quote ?? coreArtifact.title}. Unresolved scope, style, and timeline details remain marked "${TBC}".`
+      : primaryDeliverableLabel || namedArtifact
+        ? unsettledDecisionLabels.length === 0
+          ? `Confirmed project scope: ${primaryDeliverableLabel || namedArtifact?.citation?.quote}. All key scope areas are settled.`
+          : `Requested deliverable: ${primaryDeliverableLabel || namedArtifact?.citation?.quote}. Remaining open areas (${unsettledDecisionLabels.slice(0, 3).join(', ')}) stay marked "${TBC}".`
         : TBC;
 
   const techFindings = constraintsRaw.filter((c) => c.decisionKey === 'tech_hosting');
@@ -175,20 +199,25 @@ export function buildDraftBrief(
 
   const audienceValue =
     audienceRaw.length > 0
-      ? audienceRaw.map((a) => a.citation?.quote ?? a.title).join('; ')
+      ? audienceRaw.map((a) => cleanAudienceText(a.citation?.quote ?? a.title)).join('; ')
       : TBC;
 
   const postLaunchDecision = decisions.find((d) => d.key === 'maintenance_revisions');
   const postLaunchValue =
     postLaunchDecision?.status === 'Confirmed' ? postLaunchDecision.summary : TBC;
 
+  const overviewCitations = [
+    ...(quantifiedArtifact?.citation ? [quantifiedArtifact.citation] : []),
+    ...(namedArtifact?.citation ? [namedArtifact.citation] : []),
+  ];
+
   const fields: BriefField[] = [
     {
       key: 'projectSummary',
-      label: 'Project Overview (Confirmed Only)',
+      label: 'Project Overview',
       value: summaryText,
       isTbc: summaryText === TBC,
-      citations: coreArtifact?.citation ? [coreArtifact.citation] : [],
+      citations: overviewCitations,
       edited: false,
     },
     {
@@ -241,9 +270,13 @@ export function buildDraftBrief(
     },
   ];
 
-  const title = coreArtifact?.citation
-    ? `Project Brief — ${coreArtifact.citation.quote}`
-    : 'Project Brief (Draft — To be confirmed)';
+  const cleanContextSuffix =
+    audienceRaw[0]?.citation?.quote ? ` (${formatTitleCase(cleanAudienceText(audienceRaw[0].citation.quote))})` : '';
+  const title = primaryDeliverableLabel
+    ? `Project Brief — ${formatTitleCase(primaryDeliverableLabel)}${cleanContextSuffix}`
+    : namedArtifact?.citation
+      ? `Project Brief — ${formatTitleCase(namedArtifact.citation.quote)}${cleanContextSuffix}`
+      : 'Project Brief (Draft — To be confirmed)';
 
   return {
     title,
@@ -602,6 +635,23 @@ export function applyClientSubmission(
     };
   });
 
+  const stillOpenCount = nextFields.filter((f) => f.key !== 'projectSummary' && (f.isTbc || f.draftByBuilder)).length;
+  const refreshedFields = nextFields.map((field) => {
+    if (field.key !== 'projectSummary') return field;
+    const baseText = field.value.replace(/\s*(?:Unresolved scope|Remaining open areas|All key scope areas).*$/i, '').trim();
+    const updatedSummary =
+      stillOpenCount === 0
+        ? `${baseText} All key scope fields signed off (${submission.respondentName}).`.trim()
+        : `${baseText} ${stillOpenCount} item${stillOpenCount === 1 ? '' : 's'} remain "To be confirmed".`.trim();
+    return {
+      ...field,
+      value: updatedSummary,
+      isTbc: false,
+      signedOffBy: submission.respondentName,
+      signedOffAt: submission.submittedAt,
+    };
+  });
+
   const appendSignedItem = (
     items: DraftBrief['deliverables'],
     decisionKey: DecisionDimensionKey,
@@ -644,7 +694,7 @@ export function applyClientSubmission(
   return {
     updatedBrief: {
       ...brief,
-      fields: nextFields,
+      fields: refreshedFields,
       deliverables: nextDeliverables,
       features: nextFeatures,
       responsibilities: nextResponsibilities,

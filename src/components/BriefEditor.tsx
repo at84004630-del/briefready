@@ -222,7 +222,7 @@ export const BriefEditor: React.FC<BriefEditorProps> = ({
           <button
             type="button"
             className="btn btn-sm"
-            onClick={() => triggerCopy(exportBriefMarkdown(brief, rawRequest), 'md', 'Brief')}
+            onClick={() => triggerCopy(exportBriefMarkdown(brief, rawRequest, baseline), 'md', 'Brief')}
           >
             {copiedKey === 'md' ? <Check size={12} /> : <Copy size={12} />}
             {copiedKey === 'md' ? 'Copied!' : 'Copy Brief'}
