@@ -66,11 +66,13 @@ export const ImportModal: React.FC<ImportModalProps> = ({
   const [outWebhook, setOutWebhook] = useState<string>(webhookUrl);
 
   useEffect(() => {
-    if (open) {
+    if (!open) {
       setModalTab(initialTab);
       setPayloadText('');
       setSelectedFileName(null);
       setFileError(null);
+    } else {
+      setModalTab(initialTab);
       setAiEnabled(hybridConfig.enabled);
       setProxyUrl(hybridConfig.proxyUrl ?? '');
       setApiKey(hybridConfig.apiKey ?? '');
