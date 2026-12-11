@@ -9,6 +9,7 @@ interface QuestionsPanelProps {
   briefTitle: string;
   openDecisionCount: number;
   sourceMeta?: { sender?: string; subject?: string };
+  compact?: boolean;
   onChange: (updated: ClientQuestion[]) => void;
   onCiteClick: (citation: Citation) => void;
   onCopy: (text: string, label: string) => void;
@@ -21,6 +22,7 @@ export const QuestionsPanel: React.FC<QuestionsPanelProps> = ({
   briefTitle,
   openDecisionCount,
   sourceMeta,
+  compact = false,
   onChange,
   onCiteClick,
   onCopy,
@@ -81,34 +83,36 @@ export const QuestionsPanel: React.FC<QuestionsPanelProps> = ({
   return (
     <div>
       {/* Calm 1-Tap Client Card Option */}
-      <div
-        className="verdict-callout is-cobalt"
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          flexWrap: 'wrap',
-          gap: '0.65rem',
-        }}
-      >
-        <div>
-          <div style={{ fontWeight: 700, fontSize: '0.88rem', color: 'var(--ink)' }}>
-            Prefer quick taps over email ping-pong?
-          </div>
-          <div style={{ fontSize: '0.78rem', color: 'var(--ink-secondary)' }}>
-            {openDecisionCount > 0
-              ? `Send a 60-second visual form (${openDecisionCount} items) so your client can confirm answers in a few clicks.`
-              : 'All 9 key decisions are settled!'}
-          </div>
-        </div>
-        <button
-          type="button"
-          className="btn btn-sm btn-cobalt"
-          onClick={onOpenDecisionCard}
+      {!compact && (
+        <div
+          className="verdict-callout is-cobalt"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: '0.65rem',
+          }}
         >
-          <Send size={12} /> Open Client Card
-        </button>
-      </div>
+          <div>
+            <div style={{ fontWeight: 700, fontSize: '0.88rem', color: 'var(--ink)' }}>
+              Prefer quick taps over email ping-pong?
+            </div>
+            <div style={{ fontSize: '0.78rem', color: 'var(--ink-secondary)' }}>
+              {openDecisionCount > 0
+                ? `Send a 60-second visual form (${openDecisionCount} items) so your client can confirm answers in a few clicks.`
+                : 'All 9 key decisions are settled!'}
+            </div>
+          </div>
+          <button
+            type="button"
+            className="btn btn-sm btn-cobalt"
+            onClick={onOpenDecisionCard}
+          >
+            <Send size={12} /> Open Client Card
+          </button>
+        </div>
+      )}
 
       <div className="filter-row">
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>

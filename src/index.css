@@ -1271,12 +1271,68 @@ dialog.editorial-dialog::backdrop {
   border-color: var(--emerald);
 }
 
-/* Scope Check Focused View */
+/* Scope Check Focused View & Calm Entry Spotlight */
 .scope-stage {
   max-width: 960px;
   width: 100%;
   margin: 0 auto;
   padding: 1.2rem 1.35rem 2.5rem;
+}
+
+.spotlight-stage {
+  max-width: 760px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 2.2rem 1.35rem 2.8rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.spotlight-card {
+  width: 100%;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 22px;
+  box-shadow: var(--shadow-sheet);
+  padding: 1.15rem 1.25rem 1rem;
+  text-align: left;
+  margin-top: 1.25rem;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.spotlight-card.is-drag-over {
+  border-color: var(--cobalt);
+  box-shadow: 0 0 0 3px var(--cobalt-soft);
+}
+
+.spotlight-textarea {
+  width: 100%;
+  min-height: 148px;
+  resize: vertical;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 0.9rem 1rem;
+  font-size: 0.96rem;
+  line-height: 1.58;
+  color: var(--ink);
+  background: var(--bg);
+}
+
+.spotlight-textarea:focus {
+  outline: none;
+  border-color: var(--emerald);
+  background: var(--surface);
+}
+
+.spotlight-samples {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 0.4rem;
+  margin-top: 1.05rem;
 }
 
 /* Toast Live Region */

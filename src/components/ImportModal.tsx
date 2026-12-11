@@ -7,6 +7,7 @@ import { useModalDialog } from '../hooks/useModalDialog';
 
 interface ImportModalProps {
   open: boolean;
+  initialTab?: 'import' | 'advanced';
   hybridConfig: HybridConfig;
   webhookUrl: string;
   onClose: () => void;
@@ -44,6 +45,7 @@ On Mon, Nov 30, Agency wrote:
 
 export const ImportModal: React.FC<ImportModalProps> = ({
   open,
+  initialTab = 'import',
   hybridConfig,
   webhookUrl,
   onClose,
@@ -52,7 +54,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
 }) => {
   const { dialogRef, handlePointerDown, handlePointerUp } = useModalDialog(open, onClose);
 
-  const [modalTab, setModalTab] = useState<'import' | 'advanced'>('import');
+  const [modalTab, setModalTab] = useState<'import' | 'advanced'>(initialTab);
   const [channel, setChannel] = useState<SourceChannel>('email_eml');
   const [payloadText, setPayloadText] = useState<string>('');
   const [selectedFileName, setSelectedFileName] = useState<string | null>(null);
@@ -65,7 +67,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
 
   useEffect(() => {
     if (open) {
-      setModalTab('import');
+      setModalTab(initialTab);
       setPayloadText('');
       setSelectedFileName(null);
       setFileError(null);
@@ -75,7 +77,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
       setModel(hybridConfig.model ?? 'gemini-4-hydrogen');
       setOutWebhook(webhookUrl);
     }
-  }, [open, hybridConfig, webhookUrl]);
+  }, [open, initialTab, hybridConfig, webhookUrl]);
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];

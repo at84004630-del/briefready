@@ -1,12 +1,15 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlertOctagon,
   Check,
   ChevronDown,
   ChevronUp,
+  FileCheck2,
   Mail,
   Quote,
   RotateCcw,
+  Send,
+  SlidersHorizontal,
   Sparkles,
 } from 'lucide-react';
 import type {
@@ -40,9 +43,12 @@ interface AuditPanelProps {
   onResolveInline: (key: DecisionDimensionKey, label: string, value: string) => void;
   onClearInline: (key: DecisionDimensionKey) => void;
   onToggleQuestion: (key: DecisionDimensionKey) => void;
+  onOpenDecisionCard: () => void;
+  onGoToBrief: () => void;
+  questionsSlot?: React.ReactNode;
 }
 
-type StatusFilter = 'All' | RequirementStatus;
+type StatusView = 'Open' | 'Confirmed' | 'NotWanted' | 'All';
 
 const STATUS_PRIORITY: Record<RequirementStatus, number> = {
   Missing: 0,
@@ -67,39 +73,42 @@ export const AuditPanel: React.FC<AuditPanelProps> = ({
   onResolveInline,
   onClearInline,
   onToggleQuestion,
+  onOpenDecisionCard,
+  onGoToBrief,
+  questionsSlot,
 }) => {
-  const [filter, setFilter] = useState<StatusFilter>('All');
-  const [showMatrix, setShowMatrix] = useState<boolean>(false);
-  const [showConfirmedDrawer, setShowConfirmedDrawer] = useState<boolean>(false);
+  const [filter, setFilter] = useState<StatusView>('Open');
+  const [showMatrix, setShowMatrix] = useState(false);
+  const [showVerifiedDrawer, setShowVerifiedDrawer] = useState(false);
+  const [showQuestionsDrawer, setShowQuestionsDrawer] = useState(false);
+  const [expandedGapId, setExpandedGapId] = useState<string | null>(null);
 
-  const counts = {
-    All: findings.length,
-    Confirmed: findings.filter((f) => f.status === 'Confirmed').length,
-    Unclear: findings.filter((f) => f.status === 'Unclear').length,
-    Missing: findings.filter((f) => f.status === 'Missing').length,
-    OutOfScope: findings.filter((f) => f.status === 'OutOfScope').length,
-  };
+  const sortedFindings = findings
+    .slice()
+    .sort((a, b) => STATUS_PRIORITY[a.status] - STATUS_PRIORITY[b.status]);
+
+  const openFindings = sortedFindings.filter(
+    (f) => f.status === 'Missing' || f.status === 'Unclear'
+  );
+  const confirmedFindings = sortedFindings.filter((f) => f.status === 'Confirmed');
+  const excludedFindings = sortedFindings.filter((f) => f.status === 'OutOfScope');
+  const verifiedFindings = [...excludedFindings, ...confirmedFindings];
+
+  // Auto-open drawers if the user clicked a Confirmed/Excluded highlight span on the left
+  useEffect(() => {
+    if (highlightedFindingIds.length === 0) return;
+    const hitVerified = verifiedFindings.some((f) => highlightedFindingIds.includes(f.id));
+    if (hitVerified) {
+      setShowVerifiedDrawer(true);
+    }
+  }, [highlightedFindingIds]);
 
   const settledCount = decisions.filter((d) => d.status === 'Confirmed').length;
   const draftedCount = decisions.filter(
     (d) => d.status !== 'Confirmed' && Boolean(builderResolutions[d.key])
   ).length;
   const remainingUnresolved = Math.max(0, decisions.length - settledCount - draftedCount);
-
-  const sortedFindings = findings
-    .slice()
-    .sort((a, b) => STATUS_PRIORITY[a.status] - STATUS_PRIORITY[b.status]);
-
-  const hasNonConfirmed = counts.Missing + counts.Unclear + counts.OutOfScope > 0;
-  const actionableFindings = sortedFindings.filter((f) => f.status !== 'Confirmed');
-  const confirmedFindings = sortedFindings.filter((f) => f.status === 'Confirmed');
-
-  const visibleFindings =
-    filter === 'All'
-      ? hasNonConfirmed
-        ? actionableFindings
-        : sortedFindings
-      : sortedFindings.filter((f) => f.status === filter);
+  const includedQuestionsCount = questions.filter((q) => q.included).length;
 
   const renderStatusLabel = (status: RequirementStatus, isDrafted: boolean) => {
     if (isDrafted) {
@@ -145,19 +154,19 @@ export const AuditPanel: React.FC<AuditPanelProps> = ({
   if (findings.length === 0) {
     return (
       <div style={{ color: 'var(--ink-muted)', textAlign: 'center', padding: '2.5rem 1rem' }}>
-        Paste or drop a client request on the left to see what’s clear and what’s missing.
+        Paste or drop a client request on the left to inspect open risks and gaps.
       </div>
     );
   }
 
   const verdictHeadline =
     remainingUnresolved === 0 && draftedCount === 0
-      ? `Ready to quote — all ${decisions.length} key scope checks are confirmed.`
+      ? `All ${decisions.length} key scope checks are confirmed.`
       : remainingUnresolved === 0
-        ? `${settledCount} of ${decisions.length} confirmed (${draftedCount} builder draft${draftedCount === 1 ? '' : 's'} queued for client sign-off).`
+        ? `${settledCount} confirmed, ${draftedCount} drafted — ready for client sign-off.`
         : ambiguitySpread.riskLevel === 'High'
-          ? `Wait before quoting — ${remainingUnresolved} of ${decisions.length} key scope checks still need answers.`
-          : `${settledCount} of ${decisions.length} checks confirmed — ${remainingUnresolved} still need client answers.`;
+          ? `${remainingUnresolved} of ${decisions.length} scope decisions still missing — clarify before quoting.`
+          : `${settledCount} of ${decisions.length} checks settled — ${remainingUnresolved} quick decision${remainingUnresolved === 1 ? '' : 's'} left.`;
 
   const verdictClass =
     remainingUnresolved === 0 && draftedCount === 0
@@ -166,10 +175,14 @@ export const AuditPanel: React.FC<AuditPanelProps> = ({
         ? 'is-risky'
         : '';
 
-  const filterTabs: StatusFilter[] =
-    counts.OutOfScope > 0
-      ? ['All', 'Missing', 'Unclear', 'OutOfScope', 'Confirmed']
-      : ['All', 'Missing', 'Unclear', 'Confirmed'];
+  const displayedList =
+    filter === 'Open'
+      ? openFindings
+      : filter === 'Confirmed'
+        ? confirmedFindings
+        : filter === 'NotWanted'
+          ? excludedFindings
+          : sortedFindings;
 
   const renderFindingCard = (f: AuditFinding) => {
     const isHl = highlightedFindingIds.includes(f.id);
@@ -178,6 +191,7 @@ export const AuditPanel: React.FC<AuditPanelProps> = ({
     const isOpenGap = (f.status === 'Missing' || f.status === 'Unclear') && Boolean(decKey);
     const matchingQ = decKey ? questions.find((q) => q.decisionKey === decKey) : undefined;
     const presetOptions = decKey ? DECISION_CARD_TEMPLATES[decKey]?.options ?? [] : [];
+    const isExpanded = expandedGapId === f.id;
 
     return (
       <article key={f.id} className={`finding-row ${isHl ? 'highlighted' : ''}`}>
@@ -191,21 +205,49 @@ export const AuditPanel: React.FC<AuditPanelProps> = ({
         <h2 className="finding-title">{f.title}</h2>
         <p className="finding-detail">{f.detail}</p>
 
-        {f.citation ? (
-          <button
-            type="button"
-            className="quote-link"
-            onClick={() => onCiteClick(f.citation!)}
-          >
-            <Quote size={10} />
-            <span>&ldquo;{f.citation.quote}&rdquo;</span>
-          </button>
-        ) : (
-          !resolution && <div className="not-stated">Not stated in message</div>
-        )}
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.45rem', marginTop: '0.35rem' }}>
+          <div>
+            {f.citation ? (
+              <button
+                type="button"
+                className="quote-link"
+                style={{ marginTop: 0 }}
+                onClick={() => onCiteClick(f.citation!)}
+              >
+                <Quote size={10} />
+                <span>&ldquo;{f.citation.quote}&rdquo;</span>
+              </button>
+            ) : (
+              !resolution && <div className="not-stated" style={{ marginTop: 0 }}>Not stated in message</div>
+            )}
+          </div>
 
-        {isOpenGap && decKey && (
-          <div className="inline-resolve-row">
+          {isOpenGap && decKey && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', flexWrap: 'wrap' }}>
+              {resolution && (
+                <button
+                  type="button"
+                  className="text-link-btn"
+                  onClick={() => onClearInline(decKey)}
+                >
+                  <RotateCcw size={11} /> Undo &ldquo;{resolution.label}&rdquo;
+                </button>
+              )}
+              <button
+                type="button"
+                className={`inline-chip ${isExpanded || resolution ? 'active' : ''}`}
+                aria-expanded={isExpanded}
+                onClick={() => setExpandedGapId(isExpanded ? null : f.id)}
+              >
+                <SlidersHorizontal size={10} style={{ marginRight: 4, verticalAlign: 'middle' }} />
+                {isExpanded ? 'Hide options' : resolution ? 'Change draft' : 'Quick resolve'}
+              </button>
+            </div>
+          )}
+        </div>
+
+        {isOpenGap && decKey && isExpanded && (
+          <div className="inline-resolve-row" style={{ marginTop: '0.55rem' }}>
             {presetOptions.slice(0, 3).map((opt) => {
               const isSelected = resolution?.value === opt.value;
               return (
@@ -218,7 +260,6 @@ export const AuditPanel: React.FC<AuditPanelProps> = ({
                       ? onClearInline(decKey)
                       : onResolveInline(decKey, opt.label, opt.value)
                   }
-                  title="Draft this answer into Brief and queue for client confirmation"
                 >
                   {isSelected && <Check size={10} style={{ marginRight: 3, verticalAlign: 'middle' }} />}
                   {opt.label}
@@ -238,17 +279,7 @@ export const AuditPanel: React.FC<AuditPanelProps> = ({
                 onClick={() => onToggleQuestion(decKey)}
               >
                 <Mail size={10} style={{ marginRight: 4, verticalAlign: 'middle' }} />
-                {matchingQ.included ? 'Ask Client ✓' : '+ Ask Client'}
-              </button>
-            )}
-
-            {resolution && (
-              <button
-                type="button"
-                className="text-link-btn"
-                onClick={() => onClearInline(decKey)}
-              >
-                <RotateCcw size={11} /> Undo
+                {matchingQ.included ? 'In client email ✓' : '+ Add to email'}
               </button>
             )}
           </div>
@@ -259,54 +290,38 @@ export const AuditPanel: React.FC<AuditPanelProps> = ({
 
   return (
     <div>
+      {/* Guided Next-Best-Action Banner */}
       <div className={`verdict-callout ${verdictClass}`}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-          <div style={{ fontSize: '0.9rem', fontWeight: 700, color: 'var(--ink)' }}>
-            {verdictHeadline}
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.6rem', flexWrap: 'wrap' }}>
+          <div style={{ flex: 1, minWidth: 210 }}>
+            <div style={{ fontSize: '0.92rem', fontWeight: 700, color: 'var(--ink)' }}>
+              {verdictHeadline}
+            </div>
+            {remainingUnresolved > 0 && (
+              <p style={{ margin: '0.28rem 0 0', fontSize: '0.78rem', color: 'var(--ink-secondary)' }}>
+                Range: <strong>{ambiguitySpread.minimalInterpretation.toLowerCase()}</strong> vs{' '}
+                <strong>{ambiguitySpread.maximalInterpretation.toLowerCase()}</strong>.
+              </p>
+            )}
+            {rejectedAiClaimsCount > 0 && (
+              <p style={{ margin: '0.3rem 0 0', fontSize: '0.73rem', color: 'var(--amber-text)', fontWeight: 600 }}>
+                Blocked {rejectedAiClaimsCount} unquoted AI guess(es).
+              </p>
+            )}
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-            <label htmlFor="domain-pack-select" className="visually-hidden">
-              Project Type
-            </label>
-            <select
-              id="domain-pack-select"
-              value={domain}
-              onChange={(e) => onDomainChange(e.target.value as DomainPackKey)}
-              style={{
-                border: '1px solid var(--border-strong)',
-                borderRadius: '999px',
-                padding: '0.18rem 0.6rem',
-                fontSize: '0.73rem',
-                fontWeight: 600,
-                background: 'var(--surface)',
-                color: 'var(--ink)',
-              }}
-            >
-              {Object.values(DOMAIN_PACKS).map((pack) => (
-                <option key={pack.key} value={pack.key}>
-                  {pack.shortLabel}
-                </option>
-              ))}
-            </select>
-            {engineMode === 'hybrid_verified' && (
-              <span className="badge badge-cobalt">
-                <Sparkles size={10} /> AI Verified
-              </span>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
+            {remainingUnresolved > 0 ? (
+              <button type="button" className="btn btn-sm btn-cobalt" onClick={onOpenDecisionCard}>
+                <Send size={12} /> Resolve in 60s Card
+              </button>
+            ) : (
+              <button type="button" className="btn btn-sm btn-emerald" onClick={onGoToBrief}>
+                <FileCheck2 size={12} /> Open Final Brief
+              </button>
             )}
           </div>
         </div>
-
-        {remainingUnresolved > 0 && (
-          <p style={{ margin: '0.32rem 0 0', fontSize: '0.8rem', color: 'var(--ink-secondary)' }}>
-            Without confirmation, this could mean anything from <strong>{ambiguitySpread.minimalInterpretation.toLowerCase()}</strong> up to <strong>{ambiguitySpread.maximalInterpretation.toLowerCase()}</strong>.
-          </p>
-        )}
-
-        {rejectedAiClaimsCount > 0 && (
-          <p style={{ margin: '0.35rem 0 0', fontSize: '0.74rem', color: 'var(--amber-text)', fontWeight: 600 }}>
-            Blocked {rejectedAiClaimsCount} unquoted AI guess(es).
-          </p>
-        )}
       </div>
 
       {contradictions.length > 0 && (
@@ -331,27 +346,71 @@ export const AuditPanel: React.FC<AuditPanelProps> = ({
         </div>
       )}
 
+      {/* Calm Filter & Context Row */}
       <div className="filter-row">
         <div className="filter-pills">
-          {filterTabs.map((tab) => (
+          <button
+            type="button"
+            className={`filter-pill ${filter === 'Open' ? 'active' : ''}`}
+            onClick={() => setFilter('Open')}
+          >
+            Needs Clarity ({openFindings.length})
+          </button>
+          {excludedFindings.length > 0 && (
             <button
-              key={tab}
               type="button"
-              className={`filter-pill ${filter === tab ? 'active' : ''}`}
-              onClick={() => setFilter(tab)}
+              className={`filter-pill ${filter === 'NotWanted' ? 'active' : ''}`}
+              onClick={() => setFilter('NotWanted')}
             >
-              {tab === 'OutOfScope' ? 'Not Wanted' : tab === 'Unclear' ? 'Vague' : tab} ({counts[tab]})
+              Not Wanted ({excludedFindings.length})
             </button>
-          ))}
+          )}
+          <button
+            type="button"
+            className={`filter-pill ${filter === 'Confirmed' ? 'active' : ''}`}
+            onClick={() => setFilter('Confirmed')}
+          >
+            Confirmed ({confirmedFindings.length})
+          </button>
         </div>
 
-        <button
-          type="button"
-          className="text-link-btn"
-          onClick={() => setShowMatrix((v) => !v)}
-        >
-          {settledCount}/9 checks {showMatrix ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
-        </button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+          <label htmlFor="domain-pack-select" className="visually-hidden">
+            Project Type
+          </label>
+          <select
+            id="domain-pack-select"
+            value={domain}
+            onChange={(e) => onDomainChange(e.target.value as DomainPackKey)}
+            style={{
+              border: '1px solid var(--border)',
+              borderRadius: '999px',
+              padding: '0.16rem 0.55rem',
+              fontSize: '0.72rem',
+              fontWeight: 600,
+              background: 'var(--surface)',
+              color: 'var(--ink-secondary)',
+            }}
+          >
+            {Object.values(DOMAIN_PACKS).map((pack) => (
+              <option key={pack.key} value={pack.key}>
+                {pack.shortLabel}
+              </option>
+            ))}
+          </select>
+          {engineMode === 'hybrid_verified' && (
+            <span className="badge badge-cobalt">
+              <Sparkles size={10} /> AI
+            </span>
+          )}
+          <button
+            type="button"
+            className="text-link-btn"
+            onClick={() => setShowMatrix((v) => !v)}
+          >
+            {settledCount}/9 {showMatrix ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+          </button>
+        </div>
       </div>
 
       {showMatrix && (
@@ -381,29 +440,54 @@ export const AuditPanel: React.FC<AuditPanelProps> = ({
         </div>
       )}
 
-      <div className="finding-list">
-        {visibleFindings.map(renderFindingCard)}
-      </div>
+      {displayedList.length === 0 ? (
+        <div style={{ padding: '1.25rem 0.5rem', textAlign: 'center', fontSize: '0.84rem', color: 'var(--emerald)', fontWeight: 600 }}>
+          No open gaps remaining here! Head to Final Brief to lock &amp; send.
+        </div>
+      ) : (
+        <div className="finding-list">{displayedList.map(renderFindingCard)}</div>
+      )}
 
-      {filter === 'All' && hasNonConfirmed && confirmedFindings.length > 0 && (
-        <div>
+      {filter === 'Open' && verifiedFindings.length > 0 && (
+        <div style={{ marginTop: '0.45rem' }}>
           <button
             type="button"
             className="confirmed-drawer-btn"
-            onClick={() => setShowConfirmedDrawer((v) => !v)}
+            onClick={() => setShowVerifiedDrawer((v) => !v)}
           >
-            <span>Confirmed facts ({confirmedFindings.length})</span>
+            <span>
+              Confirmed facts ({confirmedFindings.length})
+              {excludedFindings.length > 0 ? ` & Not Wanted (${excludedFindings.length})` : ''}
+            </span>
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
-              {showConfirmedDrawer ? 'Hide' : 'Show'}
-              {showConfirmedDrawer ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+              {showVerifiedDrawer ? 'Hide' : 'Show'}
+              {showVerifiedDrawer ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
             </span>
           </button>
 
-          {showConfirmedDrawer && (
+          {showVerifiedDrawer && (
             <div className="finding-list" style={{ marginTop: '0.25rem' }}>
-              {confirmedFindings.map(renderFindingCard)}
+              {verifiedFindings.map(renderFindingCard)}
             </div>
           )}
+        </div>
+      )}
+
+      {questionsSlot && (
+        <div style={{ marginTop: '0.65rem' }}>
+          <button
+            type="button"
+            className="confirmed-drawer-btn"
+            onClick={() => setShowQuestionsDrawer((v) => !v)}
+          >
+            <span>Client Follow-Up Questions ({includedQuestionsCount} selected to send)</span>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
+              {showQuestionsDrawer ? 'Hide' : 'Review & Send'}
+              {showQuestionsDrawer ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+            </span>
+          </button>
+
+          {showQuestionsDrawer && <div style={{ marginTop: '0.75rem' }}>{questionsSlot}</div>}
         </div>
       )}
     </div>

@@ -30,7 +30,7 @@ import type {
 import { copyToClipboard, downloadTextFile } from '../utils/browser';
 
 export type WorkspaceMode = 'scope' | 'followup';
-export type WorkspaceTab = 'audit' | 'brief' | 'checklist' | 'questions';
+export type WorkspaceTab = 'clarify' | 'brief';
 
 const STORAGE_KEY = 'briefready_v2_workspace';
 
@@ -84,7 +84,7 @@ function loadPersistedWorkspace(): PersistedWorkspace {
   }
 
   return {
-    rawRequest: SAMPLE_REQUESTS[0].text,
+    rawRequest: '',
     sourceChannel: 'manual',
     builderResolutions: {},
     baseline: null,
@@ -177,14 +177,20 @@ export function useBriefWorkspace() {
   const [isInitialMount, setIsInitialMount] = useState(true);
 
   const [appMode, setAppMode] = useState<WorkspaceMode>('scope');
-  const [activeTab, setActiveTab] = useState<WorkspaceTab>('audit');
+  const [activeTab, setActiveTab] = useState<WorkspaceTab>('clarify');
   const [activeCitationQuote, setActiveCitationQuote] = useState<string | null>(null);
   const [activeSpanId, setActiveSpanId] = useState<string | null>(null);
   const [highlightedFindingIds, setHighlightedFindingIds] = useState<string[]>([]);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
   const [importModalOpen, setImportModalOpen] = useState(false);
+  const [importModalTab, setImportModalTab] = useState<'import' | 'advanced'>('import');
   const [decisionCardOpen, setDecisionCardOpen] = useState(false);
+
+  const openModalTab = (tab: 'import' | 'advanced') => {
+    setImportModalTab(tab);
+    setImportModalOpen(true);
+  };
 
   const highlightSpans = useMemo(() => buildHighlightSpans(analysis), [analysis]);
   const cardQuestions = useMemo(
@@ -292,7 +298,7 @@ export function useBriefWorkspace() {
     setActiveSpanId(span.id);
     setActiveCitationQuote(analysis.rawRequest.slice(span.start, span.end));
     setHighlightedFindingIds(span.findingIds);
-    setActiveTab('audit');
+    setActiveTab('clarify');
   };
 
   const handleSelectSample = (sampleId: string) => {
@@ -524,7 +530,7 @@ export function useBriefWorkspace() {
     setDomainOverride(undefined);
     setRawRequest(trimmed);
     setAppMode('scope');
-    setActiveTab('audit');
+    setActiveTab('clarify');
     const words = trimmed.split(/\s+/).length;
     showToast(`Imported clean ${channelLabel ?? channel} (${words} words)`);
   };
@@ -563,6 +569,8 @@ export function useBriefWorkspace() {
     showToast,
     importModalOpen,
     setImportModalOpen,
+    importModalTab,
+    openModalTab,
     decisionCardOpen,
     setDecisionCardOpen,
     highlightSpans,

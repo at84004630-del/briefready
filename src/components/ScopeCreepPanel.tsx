@@ -66,18 +66,22 @@ function renderHighlightedFollowUp(text: string, items: ScopeDiffItem[]): React.
 
 interface ScopeCreepPanelProps {
   baseline: BaselineSnapshot | null;
+  hasRequest?: boolean;
   briefTitle?: string;
   sourceMeta?: { sender?: string; subject?: string };
   onLockBaseline: () => void;
+  onBackToScope?: () => void;
   onCopy: (text: string, label: string) => void;
   onNotify?: (msg: string) => void;
 }
 
 export const ScopeCreepPanel: React.FC<ScopeCreepPanelProps> = ({
   baseline,
+  hasRequest = true,
   briefTitle,
   sourceMeta,
   onLockBaseline,
+  onBackToScope,
   onCopy,
   onNotify,
 }) => {
@@ -99,11 +103,21 @@ export const ScopeCreepPanel: React.FC<ScopeCreepPanelProps> = ({
           Lock Baseline v1 to Activate the Scope-Creep Shield
         </h2>
         <p style={{ margin: '0 auto 1rem', maxWidth: '48ch', fontSize: '0.84rem', color: 'var(--ink-secondary)' }}>
-          Once your brief is confirmed (or signed off via the 60s Decision Card), lock Baseline v1. Any future client Slack/email message will be diffed against v1 to separate minor clarifications from billable Change Orders.
+          {hasRequest
+            ? 'Once your brief is confirmed (or signed off via the 60s Decision Card), lock Baseline v1. Any future client Slack/email message will be diffed against v1 to separate minor clarifications from billable Change Orders.'
+            : 'Paste or choose a client request in Scope Request first so there is a v1 brief to protect.'}
         </p>
-        <button type="button" className="btn btn-emerald" onClick={onLockBaseline}>
-          <Lock size={14} /> Lock Current Brief as Baseline v1
-        </button>
+        {hasRequest ? (
+          <button type="button" className="btn btn-emerald" onClick={onLockBaseline}>
+            <Lock size={14} /> Lock Current Brief as Baseline v1
+          </button>
+        ) : (
+          onBackToScope && (
+            <button type="button" className="btn btn-cobalt" onClick={onBackToScope}>
+              Start a Request First →
+            </button>
+          )
+        )}
       </div>
     );
   }
