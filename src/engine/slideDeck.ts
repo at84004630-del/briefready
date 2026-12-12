@@ -239,7 +239,7 @@ export function buildEditableSlidesFromBrief(
       items:
         activeQuestions.length > 0
           ? activeQuestions
-          : ['All core scope decisions confirmed — ready to build and monitor in Catch Scope Creep.'],
+          : ['All core scope decisions confirmed — ready to build and review follow-ups in Check Extra Work.'],
       tone: activeQuestions.length > 0 ? 'amber' : 'emerald',
     },
     footerNote: footer,

@@ -121,7 +121,7 @@ export function App() {
               onClick={() => ws.setAppMode('followup')}
             >
               {ws.baseline && <ShieldCheck size={12} color="var(--emerald)" />}
-              2. Catch Scope Creep
+              2. Check Extra Work
             </button>
           </div>
 
@@ -475,21 +475,54 @@ export function App() {
             </main>
           </>
         )
+      ) : ws.baseline ? (
+        <div className="scope-stage is-split">
+          <section className="hero-intro" style={{ paddingBottom: '0.35rem' }}>
+            <div>
+              <h1 className="hero-headline" style={{ fontSize: '1.75rem' }}>
+                Check a client message for <em>extra work.</em>
+              </h1>
+              <p className="hero-subline">
+                Compare any follow-up email or Slack message against your saved plan — and send a polite reply in seconds.
+              </p>
+            </div>
+          </section>
+          <main id="main-content" className="workbench" tabIndex={-1}>
+            <ScopeCreepPanel
+              baseline={ws.baseline}
+              hasRequest={hasRequest}
+              isBaselineStale={ws.isBaselineStale}
+              followUpMsg={ws.followUpMsg}
+              onChangeFollowUp={ws.setFollowUpMsg}
+              briefTitle={ws.editedBrief.title}
+              sourceMeta={ws.sourceMeta}
+              onLockBaseline={() => ws.handleLockBaseline()}
+              onClearBaseline={ws.handleClearBaseline}
+              onTryDemo={ws.handleLoadScopeCreepDemo}
+              onBackToScope={() => ws.setAppMode('scope')}
+              onCopy={ws.handleCopy}
+              onNotify={ws.showToast}
+            />
+          </main>
+        </div>
       ) : (
         <main id="main-content" className="scope-stage" tabIndex={-1}>
-          <div style={{ marginBottom: '1rem' }}>
+          <div style={{ marginBottom: '1rem', textAlign: 'center' }}>
             <h1 className="hero-headline" style={{ fontSize: '1.75rem' }}>
               Check a client message for <em>extra work.</em>
             </h1>
-            <p className="hero-subline">
-              Paste any new follow-up email or Slack message to see what was already agreed and what should be quoted separately.
+            <p className="hero-subline" style={{ margin: '0.35rem auto 0' }}>
+              Paste any follow-up email or Slack message to see what was already agreed and what should be quoted separately.
             </p>
           </div>
           <div className="sheet">
             <div className="sheet-body">
               <ScopeCreepPanel
-                baseline={ws.baseline}
+                baseline={null}
                 hasRequest={hasRequest}
+                isBaselineStale={false}
+                followUpMsg={ws.followUpMsg}
+                onChangeFollowUp={ws.setFollowUpMsg}
                 briefTitle={ws.editedBrief.title}
                 sourceMeta={ws.sourceMeta}
                 onLockBaseline={() => ws.handleLockBaseline()}

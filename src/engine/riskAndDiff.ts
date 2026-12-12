@@ -159,9 +159,20 @@ export function detectContradictions(
   return contradictions;
 }
 
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function containsTerm(corpus: string, term: string): boolean {
+  const clean = term.trim().toLowerCase();
+  if (!clean || !corpus) return false;
+  const pattern = new RegExp(`(?:^|[^a-z0-9])${escapeRegExp(clean)}(?:$|[^a-z0-9])`);
+  return pattern.test(corpus);
+}
+
 /**
- * Compares a mid-project client follow-up message against Locked Baseline v1
- * using a non-adversarial 3-tier Scope-Creep classifier.
+ * Compares a mid-project client follow-up message against the saved project plan
+ * into 3 clear tiers: Included in Plan, Needs Clarity, and Extra Work / Previously Excluded.
  */
 export function diffAgainstBaseline(
   baseline: BaselineSnapshot,
@@ -197,27 +208,38 @@ export function diffAgainstBaseline(
   const parsed = extractConfirmedAndUnclear(trimmed);
 
   // 1. Check minor field/copy clarifications inside an existing baseline feature
-  const minorClarificationRegex = /\b((?:add|include)\s+(?:a\s+)?(?:phone|company|message|email)\s+(?:number\s+)?field(?:\s+to\s+[\w\s]+)?|change\s+(?:button|heading|font)\s+color|swap\s+logo)\b/gi;
+  const minorClarificationRegex =
+    /\b((?:add|include)\s+(?:a\s+)?(?:phone|company|message|email)\s+(?:number\s+)?field(?:\s+to\s+(?:the\s+)?[a-z0-9-]+(?:\s+(?!and\b|or\b|but\b|then\b)[a-z0-9-]+){0,2})?|(?:change|update)\s+(?:the\s+)?(?:button|heading|font|link)\s+(?:color|text)|swap\s+(?:the\s+)?logo|update\s+(?:the\s+)?(?:footer|copy|headline|address|hours))\b/gi;
+  const minorRanges: Array<{ start: number; end: number }> = [];
   let minorMatch: RegExpExecArray | null;
   while ((minorMatch = minorClarificationRegex.exec(trimmed)) !== null) {
     const phrase = minorMatch[0].trim();
+    minorRanges.push({
+      start: minorMatch.index,
+      end: minorMatch.index + minorMatch[0].length,
+    });
     items.push({
       id: `diff-${idx++}`,
       phrase,
       tier: 'InScopeClarification',
-      tierLabel: 'In-Scope Clarification',
-      reason: 'Minor configuration detail inside an already-planned component rather than a new module.',
+      tierLabel: 'Included in Plan',
+      reason: 'Small tweak to something already covered in your agreed plan.',
       matchedBaseline: 'Existing v1 deliverable / form',
     });
   }
 
-  // 2. Evaluate parsed features, deliverables, tech, and timeline shifts against Baseline v1
+  // 2. Evaluate parsed features, deliverables, tech, and timeline shifts against the saved plan
   for (const f of parsed) {
     if (!f.citation) continue;
     const phrase = f.citation.quote.trim();
     const lower = phrase.toLowerCase();
 
-    if (items.some((i) => i.phrase.toLowerCase().includes(lower) || lower.includes(i.phrase.toLowerCase()))) {
+    if (
+      items.some((i) => {
+        const existing = i.phrase.toLowerCase();
+        return existing === lower || containsTerm(existing, lower) || containsTerm(lower, existing);
+      })
+    ) {
       continue;
     }
 
@@ -225,22 +247,29 @@ export function diffAgainstBaseline(
       f.category === 'Feature' || f.category === 'Deliverable' || f.category === 'Constraint';
 
     if (isConcreteScopeItem) {
-      if (excludedCorpus && excludedCorpus.includes(lower)) {
+      const matchesExcluded =
+        containsTerm(excludedCorpus, lower) ||
+        baseline.excludedStatements.some((ex) => {
+          const cleanEx = ex.trim().toLowerCase();
+          return cleanEx.length >= 2 && containsTerm(lower, cleanEx);
+        });
+
+      if (matchesExcluded) {
         items.push({
           id: `diff-${idx++}`,
           phrase,
           tier: 'MaterialChangeOrder',
-          tierLabel: 'Material Change Order (Re-introduced Exclusion)',
-          reason: `"${phrase}" was explicitly marked Out of Scope in Baseline v1.`,
-          matchedBaseline: 'Baseline v1 Exclusions',
+          tierLabel: 'Previously Excluded',
+          reason: `"${phrase}" was marked out of scope in the original plan.`,
+          matchedBaseline: 'Original Plan Exclusions',
         });
-      } else if (baselineCorpus.includes(lower)) {
+      } else if (containsTerm(baselineCorpus, lower)) {
         items.push({
           id: `diff-${idx++}`,
           phrase,
           tier: 'InScopeClarification',
-          tierLabel: 'In-Scope (Confirmed in Baseline)',
-          reason: `Already covered in Baseline v1.`,
+          tierLabel: 'Included in Plan',
+          reason: 'Already covered in your original plan.',
           matchedBaseline: phrase,
         });
       } else {
@@ -248,8 +277,8 @@ export function diffAgainstBaseline(
           id: `diff-${idx++}`,
           phrase,
           tier: 'MaterialChangeOrder',
-          tierLabel: 'Material Scope Addition',
-          reason: `"${phrase}" does not appear in Locked Baseline v1 and adds build/integration effort.`,
+          tierLabel: 'Extra Work',
+          reason: `"${phrase}" wasn’t in the original plan and adds new work.`,
         });
       }
       continue;
@@ -260,7 +289,7 @@ export function diffAgainstBaseline(
         id: `diff-${idx++}`,
         phrase,
         tier: 'BoundaryCheck',
-        tierLabel: 'Boundary Check',
+        tierLabel: 'Needs Clarity',
         reason: f.detail,
       });
     }
@@ -270,17 +299,24 @@ export function diffAgainstBaseline(
   const addAskRegex = /\b(?:also\s+add|can\s+we\s+(?:also\s+)?add|please\s+include)\s+([^.,!\n;]{4,60})/gi;
   let askMatch: RegExpExecArray | null;
   while ((askMatch = addAskRegex.exec(trimmed)) !== null) {
+    const askStart = askMatch.index;
+    const askEnd = askStart + askMatch[0].length;
+    if (minorRanges.some((r) => askStart < r.end && askEnd > r.start)) {
+      continue;
+    }
     const phrase = askMatch[1].trim();
-    const alreadySeen = items.some(
-      (i) => i.phrase.toLowerCase().includes(phrase.toLowerCase()) || phrase.toLowerCase().includes(i.phrase.toLowerCase())
-    );
+    const lowerAsk = phrase.toLowerCase();
+    const alreadySeen = items.some((i) => {
+      const existing = i.phrase.toLowerCase();
+      return existing === lowerAsk || containsTerm(existing, lowerAsk) || containsTerm(lowerAsk, existing);
+    });
     if (!alreadySeen) {
       items.push({
         id: `diff-${idx++}`,
         phrase,
         tier: 'MaterialChangeOrder',
-        tierLabel: 'Material Scope Addition',
-        reason: `New requested addition ("${phrase}") was not part of Locked Baseline v1.`,
+        tierLabel: 'Extra Work',
+        reason: `New request ("${phrase}") wasn’t part of the original plan.`,
       });
     }
   }
@@ -292,29 +328,31 @@ export function diffAgainstBaseline(
   const replyLines: string[] = [
     'Hi,',
     '',
-    'Thanks for sending this update! Looking against our locked v1 brief:',
+    'Thanks for sending this over! Checking this against our agreed project plan:',
     '',
   ];
 
   if (clarify.length > 0) {
     replyLines.push(
-      `• In-Scope Updates (covered in v1): ${clarify.map((c) => `"${c.phrase}"`).join(', ')}.`
+      `• Already Included (no extra charge): ${clarify.map((c) => `"${c.phrase}"`).join(', ')}.`
     );
   }
   if (boundary.length > 0) {
     replyLines.push(
-      `• Needs Quick Confirmation: ${boundary.map((b) => `"${b.phrase}"`).join(', ')} — let's confirm specifics before estimating impact.`
+      `• Needs a Quick Confirm: ${boundary.map((b) => `"${b.phrase}"`).join(', ')} — could you clarify what you have in mind so I can confirm if it affects scope or timeline?`
     );
   }
   if (material.length > 0) {
     replyLines.push(
-      `• Net-New Additions (outside locked v1 baseline): ${material.map((m) => `"${m.phrase}"`).join(', ')}. Happy to add these—would you prefer we queue them for Phase 2 after launch, or prepare a Change Order quote & updated timeline for v1?`
+      `• Extra Work (outside our original plan): ${material.map((m) => `"${m.phrase}"`).join(', ')}. Happy to add this—would you like to save it for Phase 2 after launch, or should I send over a quick Change Order quote and updated timeline?`
     );
   } else if (boundary.length === 0 && clarify.length === 0) {
-    replyLines.push('• No net-new unbudgeted deliverables detected relative to Baseline v1.');
+    replyLines.push(
+      '• Everything here looks covered by our agreed plan — no extra work or timeline changes needed.'
+    );
   }
 
-  replyLines.push('', 'Best regards,');
+  replyLines.push('', 'Best,');
 
   return {
     newMessage: newClientMessage,

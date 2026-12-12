@@ -571,6 +571,12 @@ select {
   border-bottom: 1.5px solid #94a3b8;
 }
 
+.hl-extra {
+  background: var(--rose-bg);
+  color: var(--rose-text);
+  border-bottom: 1.5px solid var(--rose-text);
+}
+
 .hl-active {
   outline: 2.5px solid var(--cobalt);
   outline-offset: 2px;
@@ -1279,6 +1285,12 @@ dialog.editorial-dialog::backdrop {
   padding: 1.2rem 1.35rem 2.5rem;
 }
 
+.scope-stage.is-split {
+  max-width: none;
+  padding: 0;
+  margin: 0;
+}
+
 .spotlight-stage {
   max-width: 760px;
   width: 100%;
@@ -1628,4 +1640,201 @@ dialog.editorial-dialog::backdrop {
   .slide-kv-row {
     grid-template-columns: 1fr;
   }
+}
+
+/* Check Extra Work 2-Column Split Helpers */
+.sheet.scope-sheet {
+  overflow: visible;
+}
+
+.sheet.scope-sheet > .sheet-header {
+  border-radius: 20px 20px 0 0;
+}
+
+.sheet-pill-muted {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--ink-secondary);
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 0.16rem 0.55rem;
+}
+
+.scope-plan-bar {
+  background: var(--emerald-soft);
+  border: 1px solid var(--emerald-border);
+  border-radius: 14px;
+  padding: 0.55rem 0.75rem;
+  margin-bottom: 0.8rem;
+}
+
+.scope-plan-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.scope-plan-meta {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.42rem;
+  min-width: 0;
+}
+
+.mini-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-size: 0.71rem;
+  font-weight: 600;
+  color: var(--ink-muted);
+}
+
+.mini-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.legend-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  display: inline-block;
+}
+
+.legend-dot.is-confirmed {
+  background: var(--emerald);
+}
+
+.legend-dot.is-unclear {
+  background: #d97706;
+}
+
+.legend-dot.is-extra {
+  background: var(--rose-text);
+}
+
+.scope-plan-name {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--emerald);
+}
+
+.scope-plan-signer {
+  font-size: 0.74rem;
+  font-weight: 500;
+  color: var(--ink-secondary);
+}
+
+.scope-sync-btn {
+  background: var(--amber-bg);
+  border-color: var(--amber-border);
+  color: var(--amber-text);
+}
+
+.scope-plan-drawer {
+  margin-top: 0.55rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--emerald-border);
+  font-size: 0.77rem;
+  color: var(--ink-secondary);
+  line-height: 1.5;
+}
+
+.compact-verdict-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.48rem;
+}
+
+.compact-verdict-row {
+  border: 1px solid var(--hairline);
+  background: var(--bg);
+  border-radius: 12px;
+  padding: 0.55rem 0.75rem;
+}
+
+.compact-verdict-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-bottom: 0.35rem;
+}
+
+.compact-verdict-note {
+  font-size: 0.73rem;
+  color: var(--ink-muted);
+  font-weight: 500;
+}
+
+.compact-phrase-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.32rem;
+}
+
+.compact-phrase-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.77rem;
+  font-weight: 600;
+  border-radius: 999px;
+  padding: 0.16rem 0.6rem;
+  border: 1px solid transparent;
+}
+
+.compact-phrase-chip.is-extra {
+  background: var(--rose-bg);
+  border-color: rgba(159, 45, 45, 0.22);
+  color: var(--rose-text);
+}
+
+.compact-phrase-chip.is-clarity {
+  background: var(--amber-bg);
+  border-color: var(--amber-border);
+  color: var(--amber-text);
+}
+
+.compact-phrase-chip.is-included {
+  background: var(--emerald-soft);
+  border-color: var(--emerald-border);
+  color: var(--emerald);
+}
+
+.compact-chip-tag {
+  font-size: 0.66rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  opacity: 0.85;
+}
+
+.reply-editor-textarea {
+  width: 100%;
+  min-height: 136px;
+  resize: vertical;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 0.81rem;
+  line-height: 1.54;
+  padding: 0.65rem 0.8rem;
+}
+
+.reply-editor-textarea:focus {
+  outline: none;
+  border-color: var(--emerald);
+  background: #ffffff;
 }

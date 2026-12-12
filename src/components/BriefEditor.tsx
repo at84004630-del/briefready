@@ -275,10 +275,10 @@ export const BriefEditor: React.FC<BriefEditorProps> = ({
           }}
         >
           <div style={{ fontSize: '0.82rem', color: 'var(--ink)' }}>
-            <strong>v1 scope locked!</strong> Next: test any follow-up email or Slack message for unpaid extra work.
+            <strong>v1 scope locked!</strong> Next: check any follow-up email or Slack message for unpaid extra work.
           </div>
           <button type="button" className="btn btn-sm btn-emerald" onClick={onGoToScopeCreep}>
-            Catch Scope Creep <ArrowRight size={12} />
+            Check Extra Work <ArrowRight size={12} />
           </button>
         </div>
       )}

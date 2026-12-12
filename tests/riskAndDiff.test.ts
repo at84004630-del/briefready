@@ -128,8 +128,57 @@ describe('Risk, Negation, Decision Card, Hybrid Guardrail & Scope-Creep Shield',
     expect(diff.clarificationCount).toBeGreaterThanOrEqual(1);
     expect(diff.materialCount).toBeGreaterThanOrEqual(2);
     expect(diff.items.some((i) => i.tier === 'InScopeClarification')).toBe(true);
+    expect(diff.items.some((i) => i.tierLabel === 'Included in Plan')).toBe(true);
     expect(diff.items.some((i) => i.tier === 'MaterialChangeOrder' && i.phrase.toLowerCase().includes('apple pay'))).toBe(true);
-    expect(diff.items.some((i) => i.tier === 'MaterialChangeOrder' && i.phrase === 'WordPress')).toBe(true);
+    expect(diff.items.some((i) => i.tier === 'MaterialChangeOrder' && i.phrase === 'WordPress' && i.tierLabel === 'Previously Excluded')).toBe(true);
     expect(diff.suggestedReply).toContain('Change Order');
+  });
+
+  it('uses word-boundary matching so excluded short terms do not falsely match longer words', () => {
+    const res = analyzeProjectRequest(
+      'Build a 5-page clinic website with online appointment booking. Do NOT include a mobile app.',
+      { domain: 'website' }
+    );
+    const baseline: BaselineSnapshot = {
+      id: 'base-boundary',
+      lockedAt: '2026-12-08T17:10:00Z',
+      respondentName: 'Maya Lin',
+      domain: 'website',
+      rawRequest: res.rawRequest,
+      brief: res.brief,
+      confirmedStatements: ['5-page clinic website', 'appointment booking'],
+      excludedStatements: ['app'],
+      decisionsSettled: 2,
+    };
+
+    const diff = diffAgainstBaseline(baseline, 'Keep the booking via Calendly appointment booking flow.');
+    const matchedExcluded = diff.items.filter((i) => i.tierLabel === 'Previously Excluded');
+    expect(matchedExcluded.length).toBe(0);
+  });
+
+  it('classifies minor field/style clarifications under Can we add without false extra-work matches', () => {
+    const res = analyzeProjectRequest(
+      'Build a 5-page clinic website with contact form and Calendly booking.',
+      { domain: 'website' }
+    );
+    const baseline: BaselineSnapshot = {
+      id: 'base-minor',
+      lockedAt: '2026-12-08T17:15:00Z',
+      respondentName: 'Maya Lin',
+      domain: 'website',
+      rawRequest: res.rawRequest,
+      brief: res.brief,
+      confirmedStatements: ['5-page clinic website', 'contact form'],
+      excludedStatements: [],
+      decisionsSettled: 2,
+    };
+
+    const diff = diffAgainstBaseline(
+      baseline,
+      'Can we add a phone number field to the contact form and change button color?'
+    );
+    expect(diff.materialCount).toBe(0);
+    expect(diff.clarificationCount).toBe(2);
+    expect(diff.items.every((i) => i.tier === 'InScopeClarification')).toBe(true);
   });
 });

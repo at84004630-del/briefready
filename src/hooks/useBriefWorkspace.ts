@@ -73,6 +73,21 @@ interface PersistedWorkspace {
   migratedSignedFields?: BriefField[];
 }
 
+const DEMO_FOLLOW_UP_MSG =
+  'Hey! Quick addition before Friday: please add a phone number field to the contact form. Also can we add Apple Pay and build the blog in WordPress?';
+
+function briefSignature(brief: DraftBrief): string {
+  return JSON.stringify({
+    title: brief.title.trim(),
+    fields: brief.fields.map((f) => [f.key, f.value.trim(), f.isTbc]),
+    deliverables: brief.deliverables.map((d) => d.text.trim()),
+    features: brief.features.map((f) => f.text.trim()),
+    constraints: brief.constraints.map((c) => c.text.trim()),
+    responsibilities: brief.responsibilities.map((r) => r.text.trim()),
+    exclusions: brief.exclusions.map((e) => e.text.trim()),
+  });
+}
+
 const EMPTY_BRIEF: DraftBrief = {
   title: '',
   fields: [],
@@ -329,6 +344,7 @@ export function useBriefWorkspace() {
   const [slideTheme, setSlideTheme] = useState<SlideThemeKey>('cream');
   const [customSlides, setCustomSlides] = useState<BriefSlide[] | null>(null);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
+  const [followUpMsg, setFollowUpMsg] = useState('');
 
   const openModalTab = (tab: 'import' | 'advanced') => {
     setImportModalTab(tab);
@@ -359,6 +375,10 @@ export function useBriefWorkspace() {
     [editedBrief, baseline, editedQuestions]
   );
   const editableSlides = customSlides ?? computedSlides;
+  const isBaselineStale = useMemo(
+    () => Boolean(baseline && briefSignature(editedBrief) !== briefSignature(baseline.brief)),
+    [baseline, editedBrief]
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -476,6 +496,7 @@ export function useBriefWorkspace() {
     setSignedResolutions({});
     setBaseline(null);
     setCustomSlides(null);
+    setFollowUpMsg('');
     setEditedBrief(EMPTY_BRIEF);
     setEditedChecklist([]);
     setRawRequest(sample.text);
@@ -488,6 +509,7 @@ export function useBriefWorkspace() {
     setSignedResolutions({});
     setBaseline(null);
     setCustomSlides(null);
+    setFollowUpMsg('');
     setRawRequest('');
   };
 
@@ -502,6 +524,7 @@ export function useBriefWorkspace() {
 
   const handleClearBaseline = () => {
     setBaseline(null);
+    setFollowUpMsg('');
     showToast('Cleared saved project plan');
   };
 
@@ -619,8 +642,9 @@ export function useBriefWorkspace() {
         demoAnalysis.stats.decisionsSettled
       )
     );
+    setFollowUpMsg(DEMO_FOLLOW_UP_MSG);
     setAppMode('followup');
-    showToast('Loaded sample project — test follow-up messages below');
+    showToast('Loaded sample project — inspect extra requests & ready reply on the right');
   };
 
   const handleDecisionCardSubmit = (submission: ClientSubmission) => {
@@ -809,6 +833,7 @@ export function useBriefWorkspace() {
     setSignedResolutions({});
     setBaseline(null);
     setCustomSlides(null);
+    setFollowUpMsg('');
     setEditedBrief(EMPTY_BRIEF);
     setEditedChecklist([]);
     setEditedQuestions([]);
@@ -846,6 +871,9 @@ export function useBriefWorkspace() {
     setEditedQuestions,
     builderResolutions,
     baseline,
+    isBaselineStale,
+    followUpMsg,
+    setFollowUpMsg,
     appMode,
     setAppMode,
     activeTab,
