@@ -136,7 +136,7 @@ export async function handleSubmitCardRequest(
     }
 
     const store = resolveStore();
-    const snapshot = await store.get(token);
+    const snapshot = await store.get(token, { forWrite: true });
     if (!snapshot) {
       return jsonResponse({ error: 'Client Card link not found or expired.' }, 404);
     }
@@ -195,7 +195,7 @@ export async function handleRevokeCardRequest(
 
   try {
     const store = resolveStore();
-    const snapshot = await store.get(token);
+    const snapshot = await store.get(token, { forWrite: true });
     if (!snapshot) {
       return jsonResponse({ error: 'Client Card link not found or already expired.' }, 404);
     }

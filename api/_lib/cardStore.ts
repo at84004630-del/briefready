@@ -1,4 +1,4 @@
-import { get, put } from '@vercel/blob';
+import { get, head, put } from '@vercel/blob';
 import type { SharedCardStoredRecord } from '../../src/shared/cardShareTypes';
 
 export interface StoredRecordSnapshot {
@@ -8,7 +8,7 @@ export interface StoredRecordSnapshot {
 
 export interface CardStoreAdapter {
   create(record: SharedCardStoredRecord, ttlDays: number): Promise<void>;
-  get(token: string): Promise<StoredRecordSnapshot | null>;
+  get(token: string, options?: { forWrite?: boolean }): Promise<StoredRecordSnapshot | null>;
   save(record: SharedCardStoredRecord, ttlDays: number, expectedEtag?: string): Promise<void>;
 }
 
@@ -86,12 +86,25 @@ export function createBlobCardStore(): CardStoreAdapter {
       });
     },
 
-    async get(token) {
+    async get(token, options) {
       const res = await get(blobPath(token), {
         access: 'private',
         useCache: false,
       });
       if (!res || res.statusCode !== 200) return null;
+
+      if (options?.forWrite) {
+        // Control-plane head() returns the canonical un-compressed storage ETag required by ifMatch on >1KB gzipped blobs
+        const [text, meta] = await Promise.all([
+          new Response(res.stream).text(),
+          head(res.blob.url),
+        ]);
+        return {
+          record: JSON.parse(text) as SharedCardStoredRecord,
+          etag: meta.etag,
+        };
+      }
+
       const text = await new Response(res.stream).text();
       return {
         record: JSON.parse(text) as SharedCardStoredRecord,
