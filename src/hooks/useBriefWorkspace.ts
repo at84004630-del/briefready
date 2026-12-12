@@ -33,6 +33,12 @@ import type {
   HighlightSpan,
   SourceChannel,
 } from '../engine/types';
+import type { BuilderShareCardRef } from '../shared/cardShareTypes';
+import {
+  createHostedClientCard,
+  fetchHostedClientCard,
+  revokeHostedClientCard,
+} from '../services/shareCardApi';
 import {
   buildEditableSlidesFromBrief,
   type BriefSlide,
@@ -50,7 +56,11 @@ export type WorkspaceMode = 'scope' | 'followup';
 export type WorkspaceTab = 'clarify' | 'brief';
 
 const STORAGE_KEY = 'briefready_v2_workspace';
-const WORKSPACE_SCHEMA_VERSION = 5;
+const WORKSPACE_SCHEMA_VERSION = 6;
+
+function computeRequestSignature(raw: string, domain: DomainPackKey): string {
+  return `${domain}:${raw.trim()}`;
+}
 
 function significantWordSimilarity(a: string, b: string): number {
   const tokenize = (s: string) =>
@@ -88,6 +98,7 @@ interface PersistedWorkspace {
   builderResolutions?: Partial<Record<DecisionDimensionKey, BuilderDecisionResolution>>;
   signedResolutions?: SignedResolutionMap;
   baseline?: BaselineSnapshot | null;
+  activeShareCard?: BuilderShareCardRef | null;
   webhookUrl?: string;
   migratedSignedFields?: BriefField[];
 }
@@ -143,6 +154,8 @@ function loadPersistedWorkspace(): PersistedWorkspace {
           builderResolutions: parsed.builderResolutions ?? {},
           signedResolutions: isCurrentSchema ? (parsed.signedResolutions ?? {}) : {},
           baseline: parsed.rawRequest.trim() ? (parsed.baseline ?? null) : null,
+          activeShareCard:
+            isCurrentSchema && parsed.rawRequest.trim() ? (parsed.activeShareCard ?? null) : null,
           webhookUrl: parsed.webhookUrl ?? '',
           migratedSignedFields,
         };
@@ -159,6 +172,7 @@ function loadPersistedWorkspace(): PersistedWorkspace {
     builderResolutions: {},
     signedResolutions: {},
     baseline: null,
+    activeShareCard: null,
     webhookUrl: '',
   };
 }
@@ -250,7 +264,8 @@ function buildBaselineSnapshot(
   source: Pick<AnalysisResult, 'findings' | 'domain' | 'rawRequest' | 'stats'>,
   targetBrief: DraftBrief,
   respondentName?: string,
-  settledCount?: number
+  settledCount?: number,
+  shareToken?: string
 ): BaselineSnapshot {
   const confirmedStatements = [
     ...targetBrief.deliverables.map((d) => d.text),
@@ -271,6 +286,7 @@ function buildBaselineSnapshot(
     id: `v1-${Date.now()}`,
     lockedAt: new Date().toLocaleString(),
     respondentName,
+    shareToken,
     domain: source.domain,
     rawRequest: source.rawRequest,
     brief: targetBrief,
@@ -364,6 +380,11 @@ export function useBriefWorkspace() {
   const [customSlides, setCustomSlides] = useState<BriefSlide[] | null>(null);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
   const [followUpMsg, setFollowUpMsg] = useState('');
+  const [activeShareCard, setActiveShareCard] = useState<BuilderShareCardRef | null>(
+    initial.activeShareCard ?? null
+  );
+  const [shareCardBusy, setShareCardBusy] = useState(false);
+  const [shareCardError, setShareCardError] = useState<string | null>(null);
 
   const openModalTab = (tab: 'import' | 'advanced') => {
     setImportModalTab(tab);
@@ -451,6 +472,7 @@ export function useBriefWorkspace() {
         builderResolutions,
         signedResolutions,
         baseline,
+        activeShareCard,
         webhookUrl,
       };
       localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
@@ -468,6 +490,7 @@ export function useBriefWorkspace() {
     builderResolutions,
     signedResolutions,
     baseline,
+    activeShareCard,
     webhookUrl,
   ]);
 
@@ -515,6 +538,8 @@ export function useBriefWorkspace() {
     setSignedResolutions({});
     setBaseline(null);
     setCustomSlides(null);
+    setActiveShareCard(null);
+    setShareCardError(null);
     setFollowUpMsg('');
     setEditedBrief(EMPTY_BRIEF);
     setEditedChecklist([]);
@@ -528,6 +553,8 @@ export function useBriefWorkspace() {
     setSignedResolutions({});
     setBaseline(null);
     setCustomSlides(null);
+    setActiveShareCard(null);
+    setShareCardError(null);
     setFollowUpMsg('');
     setRawRequest('');
   };
@@ -546,6 +573,8 @@ export function useBriefWorkspace() {
       setSignedResolutions({});
       setBaseline(null);
       setCustomSlides(null);
+      setActiveShareCard(null);
+      setShareCardError(null);
       setFollowUpMsg('');
       setEditedBrief(EMPTY_BRIEF);
       setEditedChecklist([]);
@@ -642,7 +671,8 @@ export function useBriefWorkspace() {
   const handleLockBaseline = (
     customBrief?: DraftBrief,
     respondentName?: string,
-    settledCount?: number
+    settledCount?: number,
+    shareToken?: string
   ) => {
     const targetBrief = customBrief ?? editedBrief;
     const effectiveRespondent =
@@ -656,7 +686,15 @@ export function useBriefWorkspace() {
         baseline?.rawRequest === analysis.rawRequest ? baseline.decisionsSettled : 0
       );
 
-    setBaseline(buildBaselineSnapshot(analysis, targetBrief, effectiveRespondent, effectiveSettled));
+    setBaseline(
+      buildBaselineSnapshot(
+        analysis,
+        targetBrief,
+        effectiveRespondent,
+        effectiveSettled,
+        shareToken ?? baseline?.shareToken
+      )
+    );
     showToast('Saved agreed project plan');
   };
 
@@ -671,6 +709,8 @@ export function useBriefWorkspace() {
     setSourceMeta({});
     setBuilderResolutions({});
     setSignedResolutions({});
+    setActiveShareCard(null);
+    setShareCardError(null);
     setEditedBrief(demoAnalysis.brief);
     setEditedChecklist(demoAnalysis.checklist);
     setEditedQuestions(demoAnalysis.questions);
@@ -688,7 +728,7 @@ export function useBriefWorkspace() {
     showToast('Loaded sample project — inspect extra requests & ready reply on the right');
   };
 
-  const handleDecisionCardSubmit = (submission: ClientSubmission) => {
+  const handleDecisionCardSubmit = (submission: ClientSubmission, shareToken?: string) => {
     const { updatedBrief, updatedChecklist, resolvedKeys } = applyClientSubmission(
       editedBrief,
       editedChecklist,
@@ -725,10 +765,154 @@ export function useBriefWorkspace() {
       analysis.stats.decisionsTotal,
       analysis.stats.decisionsSettled + resolvedKeys.length
     );
-    handleLockBaseline(updatedBrief, submission.respondentName, newSettled);
+    handleLockBaseline(updatedBrief, submission.respondentName, newSettled, shareToken);
     setActiveTab('brief');
     showToast(`Signed off by ${submission.respondentName} — ${resolvedKeys.length} item(s) confirmed`);
   };
+
+  const currentExclusions = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          [
+            ...editedBrief.exclusions.map((e) => e.text.trim()),
+            ...analysis.findings
+              .filter((f) => f.status === 'OutOfScope' && f.citation)
+              .map((f) => f.citation!.quote.trim()),
+          ].filter(Boolean)
+        )
+      ),
+    [editedBrief.exclusions, analysis.findings]
+  );
+
+  const handleCreateShareCard = async () => {
+    setShareCardError(null);
+    setShareCardBusy(true);
+    try {
+      const res = await createHostedClientCard({
+        briefTitle: editedBrief.title || 'Project Scope v1',
+        domain: analysis.domain,
+        exclusions: currentExclusions,
+        questions: cardQuestions,
+        ttlDays: 7,
+      });
+      setActiveShareCard({
+        token: res.token,
+        manageSecret: res.manageSecret,
+        sharePath: res.sharePath,
+        requestSignature: computeRequestSignature(analysis.rawRequest, analysis.domain),
+        briefTitle: editedBrief.title || 'Project Scope v1',
+        createdAtIso: res.createdAtIso,
+        expiresAtIso: res.expiresAtIso,
+        status: 'pending',
+      });
+      showToast('Created hosted 7-day Client Card link');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to create hosted link right now.';
+      setShareCardError(msg);
+      showToast(msg);
+    } finally {
+      setShareCardBusy(false);
+    }
+  };
+
+  const handleCheckShareCardStatus = async (manual = false) => {
+    if (!activeShareCard || activeShareCard.status === 'revoked') return;
+    if (manual) setShareCardBusy(true);
+    setShareCardError(null);
+
+    try {
+      const remote = await fetchHostedClientCard(activeShareCard.token);
+      if (remote.status === 'signed' && remote.submission) {
+        const expectedSig = computeRequestSignature(analysis.rawRequest, analysis.domain);
+        if (activeShareCard.requestSignature === expectedSig) {
+          if (activeShareCard.status !== 'applied') {
+            handleDecisionCardSubmit(remote.submission, remote.token);
+            setActiveShareCard((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    status: 'applied',
+                    signedBy: remote.submission!.respondentName,
+                    signedAtIso: remote.submission!.submittedAt,
+                    submission: remote.submission,
+                  }
+                : prev
+            );
+          }
+        } else {
+          setActiveShareCard((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  status: 'signed',
+                  signedBy: remote.submission!.respondentName,
+                  signedAtIso: remote.submission!.submittedAt,
+                  submission: remote.submission,
+                }
+              : prev
+          );
+          if (manual) {
+            showToast(
+              `Remote sign-off received for "${activeShareCard.briefTitle}" — open that project to apply.`
+            );
+          }
+        }
+      } else if (manual) {
+        showToast('Still waiting for client response');
+      }
+    } catch (err) {
+      const status = (err as { status?: number })?.status;
+      if (status === 404 || status === 410) {
+        setActiveShareCard((prev) => (prev ? { ...prev, status: 'revoked' } : prev));
+        if (manual) showToast('Share link is expired or revoked');
+      } else if (manual) {
+        const msg = err instanceof Error ? err.message : 'Could not check share link status';
+        setShareCardError(msg);
+        showToast(msg);
+      }
+    } finally {
+      if (manual) setShareCardBusy(false);
+    }
+  };
+
+  const handleRevokeShareCard = async () => {
+    if (!activeShareCard) return;
+    setShareCardBusy(true);
+    setShareCardError(null);
+    try {
+      await revokeHostedClientCard(activeShareCard.token, activeShareCard.manageSecret);
+      setActiveShareCard((prev) => (prev ? { ...prev, status: 'revoked' } : prev));
+      showToast('Revoked Client Card link');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to revoke link';
+      setShareCardError(msg);
+      showToast(msg);
+    } finally {
+      setShareCardBusy(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!activeShareCard || activeShareCard.status !== 'pending') return;
+
+    const pollIfVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void handleCheckShareCardStatus(false);
+      }
+    };
+
+    const handleVisibilityOrFocus = () => pollIfVisible();
+    window.addEventListener('focus', handleVisibilityOrFocus);
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+
+    const intervalId = window.setInterval(pollIfVisible, 6000);
+    return () => {
+      window.removeEventListener('focus', handleVisibilityOrFocus);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+      window.clearInterval(intervalId);
+    };
+  }, [activeShareCard?.token, activeShareCard?.status, analysis.rawRequest, analysis.domain]);
 
   const buildCurrentPackage = (): AnalysisResult => ({
     ...analysis,
@@ -874,6 +1058,8 @@ export function useBriefWorkspace() {
     setSignedResolutions({});
     setBaseline(null);
     setCustomSlides(null);
+    setActiveShareCard(null);
+    setShareCardError(null);
     setFollowUpMsg('');
     setEditedBrief(EMPTY_BRIEF);
     setEditedChecklist([]);
@@ -963,5 +1149,12 @@ export function useBriefWorkspace() {
     handleResetSlidesFromBrief,
     handleImportInbound,
     handleCopyFullPackage,
+    activeShareCard,
+    currentExclusions,
+    shareCardBusy,
+    shareCardError,
+    handleCreateShareCard,
+    handleCheckShareCardStatus,
+    handleRevokeShareCard,
   };
 }

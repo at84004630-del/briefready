@@ -196,6 +196,7 @@ export interface BaselineSnapshot {
   id: string;
   lockedAt: string;
   respondentName?: string;
+  shareToken?: string;
   domain: DomainPackKey;
   rawRequest: string;
   brief: DraftBrief;

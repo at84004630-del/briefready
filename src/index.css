@@ -1089,6 +1089,18 @@ dialog.editorial-dialog[open] {
   overflow: hidden;
 }
 
+dialog.editorial-dialog.allows-popover[open] {
+  overflow: visible;
+}
+
+dialog.editorial-dialog.allows-popover .dialog-head {
+  border-radius: 22px 22px 0 0;
+}
+
+dialog.editorial-dialog.allows-popover .dialog-foot {
+  border-radius: 0 0 22px 22px;
+}
+
 dialog.editorial-dialog:modal {
   overscroll-behavior: contain;
 }

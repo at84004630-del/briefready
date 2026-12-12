@@ -151,6 +151,11 @@ export function App() {
                 <Webhook size={13} /> Push
               </button>
             )}
+            {hasRequest && ws.activeShareCard?.status === 'pending' && (
+              <span className="sheet-pill-muted" title="Waiting for client to sign off on hosted link">
+                Link waiting
+              </span>
+            )}
             {hasRequest && (
               <button
                 type="button"
@@ -579,6 +584,19 @@ export function App() {
         open={ws.decisionCardOpen}
         briefTitle={ws.editedBrief.title}
         questions={ws.cardQuestions}
+        exclusions={ws.currentExclusions}
+        sourceMeta={ws.sourceMeta}
+        activeShareCard={ws.activeShareCard}
+        shareBusy={ws.shareCardBusy}
+        shareError={ws.shareCardError}
+        onCreateShareCard={ws.handleCreateShareCard}
+        onCheckShareStatus={() => ws.handleCheckShareCardStatus(true)}
+        onRevokeShareCard={ws.handleRevokeShareCard}
+        onGoToBrief={() => {
+          ws.setAppMode('scope');
+          ws.setActiveTab('brief');
+        }}
+        onNotify={ws.showToast}
         onClose={() => ws.setDecisionCardOpen(false)}
         onSubmit={ws.handleDecisionCardSubmit}
       />

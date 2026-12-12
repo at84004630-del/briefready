@@ -863,6 +863,56 @@ export function buildReplyBundle(
   };
 }
 
+export function buildShareLinkInviteBundle(
+  shareUrl: string,
+  briefTitle: string,
+  questionCount: number,
+  exclusions: string[],
+  sourceMeta?: { sender?: string; subject?: string }
+): ChannelMessageBundle {
+  const meta = parseRecipientMeta(
+    sourceMeta?.sender,
+    sourceMeta?.subject,
+    `Quick 60s sign-off: ${briefTitle || 'Project Scope v1'}`
+  );
+  const itemsLabel =
+    questionCount === 0
+      ? 'review the agreed scope summary & sign off'
+      : `confirm ${questionCount} quick scope choice${questionCount === 1 ? '' : 's'} (under 60 seconds)`;
+
+  const emailLines = [
+    `Hi ${meta.firstName},`,
+    '',
+    `Before we lock the final timeline and estimate for ${briefTitle || 'this project'}, could you open this quick sign-off link to ${itemsLabel}?`,
+    '',
+    shareUrl,
+    ...(exclusions.length > 0
+      ? ['', `Also noted as out of scope for v1: ${exclusions.join(', ')}.`]
+      : []),
+    '',
+    'Once you submit your name, our Baseline v1 brief locks automatically.',
+    '',
+    'Best,',
+  ];
+
+  const chatBody = [
+    `Hi ${meta.firstName}, could you tap through *${questionCount || 'our'} quick scope check${questionCount === 1 ? '' : 's'}* here to lock v1 for *${briefTitle || 'your project'}*? Takes <60s:`,
+    shareUrl,
+  ].join('\n');
+
+  const smsBody = clampSmsText(
+    `Hi ${meta.firstName}, quick 60s scope check for ${briefTitle || 'your project'}: ${shareUrl}`
+  );
+
+  return {
+    recipientEmail: meta.email,
+    subject: meta.replySubject,
+    emailBody: emailLines.join('\n'),
+    chatBody,
+    smsBody,
+  };
+}
+
 export function buildChannelComposeUrl(
   channel: ExportChannel,
   bundle: ChannelMessageBundle
