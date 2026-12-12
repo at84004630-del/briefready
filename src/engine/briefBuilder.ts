@@ -752,6 +752,7 @@ export function applyClientSubmission(
   });
 
   const stillOpenCount = nextFields.filter((f) => f.key !== 'projectSummary' && (f.isTbc || f.draftByBuilder)).length;
+  const scopePagesAnswered = answerByDecision.has('scope_pages');
   const refreshedFields = nextFields.map((field) => {
     if (field.key !== 'projectSummary') return field;
     const baseText = field.value.replace(/\s*(?:Unresolved scope|Remaining open areas|All key scope areas).*$/i, '').trim();
@@ -763,8 +764,10 @@ export function applyClientSubmission(
       ...field,
       value: updatedSummary,
       isTbc: false,
-      signedOffBy: submission.respondentName,
-      signedOffAt: submission.submittedAt,
+      signedOffBy:
+        scopePagesAnswered || stillOpenCount === 0 ? submission.respondentName : field.signedOffBy,
+      signedOffAt:
+        scopePagesAnswered || stillOpenCount === 0 ? submission.submittedAt : field.signedOffAt,
     };
   });
 

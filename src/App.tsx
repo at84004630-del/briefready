@@ -51,15 +51,28 @@ export function App() {
     ? ws.analysis.rawRequest.trim().split(/\s+/).length
     : 0;
 
+  const settledDecisionsCount = ws.effectiveDecisions.filter(
+    (d) => d.status === 'Confirmed'
+  ).length;
+  const totalDecisionsCount =
+    ws.effectiveDecisions.length || ws.analysis.stats.decisionsTotal || 9;
+  const unmetDecisionsCount = Math.max(0, totalDecisionsCount - settledDecisionsCount);
   const openGapsCount = ws.openBlockersCount;
-  const settledFieldsCount = ws.editedBrief.fields.filter((f) => !f.isTbc).length;
+
+  const totalFieldsCount = ws.editedBrief.fields.length || 0;
+  const rawSettledFieldsCount = ws.editedBrief.fields.filter(
+    (f) => !f.isTbc && !f.draftByBuilder
+  ).length;
+  const rawOpenFieldsCount = Math.max(0, totalFieldsCount - rawSettledFieldsCount);
+  const settledFieldsCount = Math.max(
+    0,
+    rawSettledFieldsCount - Math.max(0, unmetDecisionsCount - rawOpenFieldsCount)
+  );
+
+  const decisionPct =
+    totalDecisionsCount > 0 ? Math.round((settledDecisionsCount / totalDecisionsCount) * 100) : 0;
   const computedReadinessPct =
-    ws.editedBrief.fields.length > 0
-      ? Math.max(
-          ws.analysis.stats.readinessPct,
-          Math.round((settledFieldsCount / ws.editedBrief.fields.length) * 100)
-        )
-      : 0;
+    openGapsCount > 0 || rawOpenFieldsCount > 0 ? Math.min(99, decisionPct) : decisionPct;
 
   const meterColor =
     computedReadinessPct >= 75
@@ -399,7 +412,7 @@ export function App() {
                   >
                     Final Brief
                     <span className="tab-count">
-                      {settledFieldsCount}/{ws.editedBrief.fields.length || 0}
+                      {settledFieldsCount}/{totalFieldsCount}
                     </span>
                   </button>
                 </nav>
@@ -449,6 +462,7 @@ export function App() {
                       baseline={ws.baseline}
                       questions={ws.editedQuestions}
                       sourceMeta={ws.sourceMeta}
+                      openCoreDecisionsCount={unmetDecisionsCount}
                       checklistCount={ws.editedChecklist.length}
                       checklistDoneCount={checklistDoneCount}
                       onChange={ws.setEditedBrief}
@@ -459,6 +473,7 @@ export function App() {
                       onOpenSlideStudio={() => ws.setSlidesModalOpen(true)}
                       onReset={ws.handleResetEdits}
                       onLockBaseline={() => ws.handleLockBaseline()}
+                      onGoToClarify={() => ws.setActiveTab('clarify')}
                       onGoToScopeCreep={() => ws.setAppMode('followup')}
                       checklistSlot={
                         <ChecklistPanel

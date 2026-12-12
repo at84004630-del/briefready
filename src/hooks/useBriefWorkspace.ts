@@ -50,7 +50,26 @@ export type WorkspaceMode = 'scope' | 'followup';
 export type WorkspaceTab = 'clarify' | 'brief';
 
 const STORAGE_KEY = 'briefready_v2_workspace';
-const WORKSPACE_SCHEMA_VERSION = 4;
+const WORKSPACE_SCHEMA_VERSION = 5;
+
+function significantWordSimilarity(a: string, b: string): number {
+  const tokenize = (s: string) =>
+    new Set(
+      s
+        .toLowerCase()
+        .replace(/[^a-z0-9\s]/g, ' ')
+        .split(/\s+/)
+        .filter((w) => w.length >= 3)
+    );
+  const setA = tokenize(a);
+  const setB = tokenize(b);
+  if (setA.size === 0 || setB.size === 0) return 0;
+  let overlap = 0;
+  for (const w of setA) {
+    if (setB.has(w)) overlap++;
+  }
+  return overlap / Math.max(setA.size, setB.size);
+}
 
 type SignedResolutionMap = Partial<
   Record<DecisionDimensionKey, { value: string; signedOffBy: string }>
@@ -513,6 +532,27 @@ export function useBriefWorkspace() {
     setRawRequest('');
   };
 
+  const handleRequestTextChange = (nextText: string) => {
+    const prevTrimmed = rawRequest.trim();
+    const nextTrimmed = nextText.trim();
+    if (
+      prevTrimmed.length > 0 &&
+      (nextTrimmed.length === 0 || significantWordSimilarity(prevTrimmed, nextTrimmed) < 0.35)
+    ) {
+      setSourceChannel('manual');
+      setSourceMeta({});
+      setDomainOverride(undefined);
+      setBuilderResolutions({});
+      setSignedResolutions({});
+      setBaseline(null);
+      setCustomSlides(null);
+      setFollowUpMsg('');
+      setEditedBrief(EMPTY_BRIEF);
+      setEditedChecklist([]);
+    }
+    setRawRequest(nextText);
+  };
+
   const handleResetEdits = () => {
     setBuilderResolutions({});
     setSignedResolutions({});
@@ -630,6 +670,7 @@ export function useBriefWorkspace() {
     setSourceChannel('manual');
     setSourceMeta({});
     setBuilderResolutions({});
+    setSignedResolutions({});
     setEditedBrief(demoAnalysis.brief);
     setEditedChecklist(demoAnalysis.checklist);
     setEditedQuestions(demoAnalysis.questions);
@@ -854,7 +895,7 @@ export function useBriefWorkspace() {
 
   return {
     rawRequest,
-    setRawRequest,
+    setRawRequest: handleRequestTextChange,
     setDomainOverride,
     sourceChannel,
     sourceMeta,

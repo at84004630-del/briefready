@@ -128,6 +128,12 @@ export const AuditPanel: React.FC<AuditPanelProps> = ({
     }
   }, [highlightedFindingIds]);
 
+  useEffect(() => {
+    if (filter === 'NotWanted' && excludedFindings.length === 0) {
+      setFilter('Open');
+    }
+  }, [filter, excludedFindings.length]);
+
   const settledCount = decisions.filter((d) => d.status === 'Confirmed').length;
   const draftedCount = decisions.filter(
     (d) => d.status !== 'Confirmed' && Boolean(builderResolutions[d.key])
@@ -230,9 +236,9 @@ export const AuditPanel: React.FC<AuditPanelProps> = ({
         <h2 className="finding-title">{f.title}</h2>
         <p className="finding-detail">{f.detail}</p>
 
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.45rem', marginTop: '0.35rem' }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.45rem', marginTop: f.citation ? '0.35rem' : '0.22rem' }}>
           <div>
-            {f.citation ? (
+            {f.citation && (
               <button
                 type="button"
                 className="quote-link"
@@ -242,8 +248,6 @@ export const AuditPanel: React.FC<AuditPanelProps> = ({
                 <Quote size={10} />
                 <span>&ldquo;{f.citation.quote}&rdquo;</span>
               </button>
-            ) : (
-              !resolution && <div className="not-stated" style={{ marginTop: 0 }}>Not stated in message</div>
             )}
           </div>
 
@@ -390,13 +394,6 @@ export const AuditPanel: React.FC<AuditPanelProps> = ({
               Not Wanted ({excludedFindings.length})
             </button>
           )}
-          <button
-            type="button"
-            className={`filter-pill ${filter === 'Confirmed' ? 'active' : ''}`}
-            onClick={() => setFilter('Confirmed')}
-          >
-            Confirmed ({confirmedFindings.length})
-          </button>
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>

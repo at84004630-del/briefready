@@ -468,7 +468,7 @@ select {
 /* Request input and verbatim highlights */
 .request-textarea {
   width: 100%;
-  min-height: 118px;
+  min-height: 100px;
   resize: vertical;
   border: 1px solid var(--border);
   border-radius: 14px;
@@ -1719,6 +1719,10 @@ dialog.editorial-dialog::backdrop {
 
 .legend-dot.is-extra {
   background: var(--rose-text);
+}
+
+.legend-dot.is-excluded {
+  background: #64748b;
 }
 
 .scope-plan-name {

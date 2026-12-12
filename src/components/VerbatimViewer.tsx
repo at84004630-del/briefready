@@ -120,21 +120,15 @@ export const VerbatimViewer: React.FC<VerbatimViewerProps> = ({
       </div>
       <div className="legend-row">
         <span className="legend-item">
-          <span
-            className="swatch"
-            style={{
-              background: highlightMode === 'risks' ? 'transparent' : 'var(--emerald-mark)',
-              borderBottom: highlightMode === 'risks' ? '2px dotted #6db7a8' : '2px solid var(--emerald)',
-            }}
-          />
+          <span className="legend-dot is-confirmed" />
           Confirmed
         </span>
         <span className="legend-item">
-          <span className="swatch" style={{ background: 'var(--amber-mark)', borderBottom: '2px dashed #d97706' }} />
+          <span className="legend-dot is-unclear" />
           Vague
         </span>
         <span className="legend-item">
-          <span className="swatch" style={{ background: 'var(--slate-bg)', borderBottom: '2px solid #64748b' }} />
+          <span className="legend-dot is-excluded" />
           Not wanted
         </span>
         <span style={{ marginLeft: 'auto', fontSize: '0.7rem', color: 'var(--ink-muted)' }}>

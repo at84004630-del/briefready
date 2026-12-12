@@ -39,6 +39,7 @@ interface BriefEditorProps {
   sourceMeta?: { sender?: string; subject?: string };
   checklistCount?: number;
   checklistDoneCount?: number;
+  openCoreDecisionsCount?: number;
   checklistItems?: ChecklistItem[];
   checklistSlot?: React.ReactNode;
   onChange: (updated: DraftBrief) => void;
@@ -49,6 +50,7 @@ interface BriefEditorProps {
   onOpenSlideStudio?: () => void;
   onReset: () => void;
   onLockBaseline: () => void;
+  onGoToClarify?: () => void;
   onGoToScopeCreep?: () => void;
 }
 
@@ -96,6 +98,7 @@ export const BriefEditor: React.FC<BriefEditorProps> = ({
   sourceMeta,
   checklistCount = 0,
   checklistDoneCount = 0,
+  openCoreDecisionsCount = 0,
   checklistSlot,
   onChange,
   onCiteClick,
@@ -105,6 +108,7 @@ export const BriefEditor: React.FC<BriefEditorProps> = ({
   onOpenSlideStudio,
   onReset,
   onLockBaseline,
+  onGoToClarify,
   onGoToScopeCreep,
 }) => {
   const [newItemText, setNewItemText] = useState<Record<ListSectionKey, string>>({
@@ -194,7 +198,7 @@ export const BriefEditor: React.FC<BriefEditorProps> = ({
 
   const tbcCount = brief.fields.filter((f) => f.isTbc).length;
   const draftCount = brief.fields.filter((f) => f.draftByBuilder).length;
-  const openTotal = tbcCount + draftCount;
+  const openTotal = Math.max(tbcCount + draftCount, openCoreDecisionsCount);
 
   return (
     <div>
@@ -261,6 +265,27 @@ export const BriefEditor: React.FC<BriefEditorProps> = ({
           />
         </div>
       </div>
+
+      {openTotal > 0 && tbcCount + draftCount === 0 && onGoToClarify && (
+        <div
+          className="verdict-callout is-risky"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: '0.55rem',
+            marginBottom: '0.85rem',
+          }}
+        >
+          <div style={{ fontSize: '0.82rem', color: 'var(--ink)' }}>
+            <strong>{openTotal} core scope check{openTotal === 1 ? '' : 's'} still missing.</strong> Clarify before locking final v1 scope.
+          </div>
+          <button type="button" className="btn btn-sm" onClick={onGoToClarify}>
+            Clarify Gaps <ArrowRight size={12} />
+          </button>
+        </div>
+      )}
 
       {isBaselineLocked && openTotal === 0 && onGoToScopeCreep && (
         <div

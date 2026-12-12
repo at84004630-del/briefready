@@ -268,4 +268,23 @@ describe('BriefReady deterministic analyzer', () => {
     expect(synced.openBlockers.length).toBe(0);
     expect(synced.polishNotes.length).toBeGreaterThanOrEqual(1);
   });
+
+  it('does not stamp projectSummary as signed off when scope_pages is skipped and other fields stay TBC', () => {
+    const res = analyzeProjectRequest('Build a modern website quickly');
+    const partial = applyClientSubmission(res.brief, res.checklist, {
+      respondentName: 'Partial User',
+      submittedAt: '2026-12-13',
+      answers: [
+        {
+          questionId: 'dc-timeline_dates',
+          decisionKey: 'timeline_dates',
+          briefFieldKey: 'timeline',
+          topic: 'Timeline',
+          selectedValue: 'Target launch in 4–6 weeks',
+        },
+      ],
+    });
+    const summaryField = partial.updatedBrief.fields.find((f) => f.key === 'projectSummary');
+    expect(summaryField?.signedOffBy).toBeUndefined();
+  });
 });
