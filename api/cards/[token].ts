@@ -3,8 +3,8 @@ import {
   handleGetCardRequest,
   handleRevokeCardRequest,
   handleSubmitCardRequest,
-} from '../_lib/cardHandler';
-import { resolveConfiguredCardStore } from '../_lib/cardStore';
+} from '../_lib/cardHandler.js';
+import { resolveConfiguredCardStore } from '../_lib/cardStore.js';
 
 export async function GET(request: Request): Promise<Response> {
   const token = extractTokenFromUrl(request.url);

@@ -6,12 +6,12 @@ import {
   remainingTtlDays,
   toPublicCardRecord,
   verifySecret,
-} from './cardLogic';
+} from './cardLogic.js';
 import {
   type CardStoreAdapter,
   CardStoreNotConfiguredError,
   CardStorePreconditionError,
-} from './cardStore';
+} from './cardStore.js';
 
 const MAX_BODY_BYTES = 32_768;
 
