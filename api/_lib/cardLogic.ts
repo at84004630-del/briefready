@@ -51,7 +51,9 @@ export function verifySecret(secret: string, expectedHash: string): boolean {
 export function scrubSharedText(input: string, maxLen = 220): string {
   return input
     .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[email]')
-    .replace(/(?:\+?\d[\d\s().-]{7,}\d)/g, '[phone]')
+    .replace(/(?:\+?\d[\d\s().-]{7,}\d)/g, (match) =>
+      /^\d{4}-\d{2}-\d{2}$/.test(match) ? match : '[phone]'
+    )
     .replace(/\b(?:sk|pk|xoxb|xoxp)-[A-Za-z0-9_-]{10,}\b/g, '[redacted]')
     .replace(/\s+/g, ' ')
     .trim()
