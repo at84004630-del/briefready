@@ -1,7 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
+  AlertCircle,
   Check,
   CheckCircle2,
+  Clock,
   Copy,
   ExternalLink,
   Link2,
@@ -13,7 +15,7 @@ import {
 } from 'lucide-react';
 import type { ClientSubmission, DecisionCardQuestion } from '../engine/types';
 import { buildShareLinkInviteBundle } from '../engine/exporters';
-import type { BuilderShareCardRef } from '../shared/cardShareTypes';
+import type { BuilderShareCardRef, ShareCheckFeedback } from '../shared/cardShareTypes';
 import { useModalDialog } from '../hooks/useModalDialog';
 import { copyToClipboard } from '../utils/browser';
 import { ChannelSendMenu } from './ChannelSendMenu';
@@ -28,8 +30,10 @@ interface DecisionCardViewProps {
   activeShareCard?: BuilderShareCardRef | null;
   shareBusy?: boolean;
   shareError?: string | null;
+  shareCheckFeedback?: ShareCheckFeedback | null;
   onCreateShareCard?: () => Promise<void>;
   onCheckShareStatus?: () => Promise<void>;
+  onApplyRemoteSignOff?: () => void;
   onRevokeShareCard?: () => Promise<void>;
   onGoToBrief?: () => void;
   onNotify?: (msg: string) => void;
@@ -48,8 +52,10 @@ export const DecisionCardView: React.FC<DecisionCardViewProps> = ({
   activeShareCard = null,
   shareBusy = false,
   shareError = null,
+  shareCheckFeedback = null,
   onCreateShareCard,
   onCheckShareStatus,
+  onApplyRemoteSignOff,
   onRevokeShareCard,
   onGoToBrief,
   onNotify,
@@ -59,10 +65,31 @@ export const DecisionCardView: React.FC<DecisionCardViewProps> = ({
   const { dialogRef, handlePointerDown, handlePointerUp } = useModalDialog(open, onClose);
   const [cardTab, setCardTab] = useState<CardDialogTab>('live');
   const [copiedUrl, setCopiedUrl] = useState(false);
+  const [modalNotice, setModalNotice] = useState<string | null>(null);
+  const noticeTimerRef = useRef<number | null>(null);
+
+  const showModalNotice = (msg: string) => {
+    if (noticeTimerRef.current !== null) {
+      window.clearTimeout(noticeTimerRef.current);
+    }
+    setModalNotice(msg);
+    onNotify?.(msg);
+    noticeTimerRef.current = window.setTimeout(() => setModalNotice(null), 2600);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (noticeTimerRef.current !== null) {
+        window.clearTimeout(noticeTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (open) {
       setCardTab(activeShareCard && activeShareCard.status !== 'revoked' ? 'share' : 'live');
+    } else {
+      setModalNotice(null);
     }
   }, [open]);
 
@@ -74,7 +101,7 @@ export const DecisionCardView: React.FC<DecisionCardViewProps> = ({
     if (!shareUrl) return;
     void copyToClipboard(shareUrl).then(() => {
       setCopiedUrl(true);
-      onNotify?.('Copied Client Card URL to clipboard');
+      showModalNotice('Copied Client Card URL to clipboard');
       window.setTimeout(() => setCopiedUrl(false), 1800);
     });
   };
@@ -185,15 +212,42 @@ export const DecisionCardView: React.FC<DecisionCardViewProps> = ({
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', fontWeight: 700, color: 'var(--emerald)' }}>
                     <CheckCircle2 size={16} />
-                    Signed off by {activeShareCard.signedBy} · Baseline v1 Locked
+                    {activeShareCard.status === 'applied'
+                      ? `Signed off by ${activeShareCard.signedBy} · Baseline v1 Locked`
+                      : `Signed off by ${activeShareCard.signedBy} · Ready to apply`}
                   </div>
                   <span className="badge badge-confirmed">
-                    <Lock size={11} /> Audited
+                    <Lock size={11} /> {activeShareCard.status === 'applied' ? 'Audited' : 'Received'}
                   </span>
                 </div>
                 {activeShareCard.signedAtIso && (
                   <div style={{ fontSize: '0.77rem', color: 'var(--ink-secondary)', marginTop: '0.25rem' }}>
                     Recorded at {new Date(activeShareCard.signedAtIso).toLocaleString()}
+                  </div>
+                )}
+                {activeShareCard.status === 'signed' && shareCheckFeedback?.tone === 'mismatch' && (
+                  <div style={{ fontSize: '0.77rem', color: 'var(--amber-text)', marginTop: '0.45rem' }}>
+                    {shareCheckFeedback.message}
+                  </div>
+                )}
+                {activeShareCard.submission && activeShareCard.submission.answers.length > 0 && (
+                  <div
+                    style={{
+                      marginTop: '0.6rem',
+                      paddingTop: '0.5rem',
+                      borderTop: '1px solid var(--emerald-border)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '0.25rem',
+                      fontSize: '0.77rem',
+                    }}
+                  >
+                    {activeShareCard.submission.answers.map((ans) => (
+                      <div key={ans.questionId} style={{ color: 'var(--ink-secondary)' }}>
+                        <strong style={{ color: 'var(--ink)' }}>{ans.topic}:</strong> {ans.selectedValue}
+                        {ans.note ? ` (${ans.note})` : ''}
+                      </div>
+                    ))}
                   </div>
                 )}
                 <div style={{ display: 'flex', gap: '0.45rem', marginTop: '0.7rem', flexWrap: 'wrap' }}>
@@ -205,17 +259,27 @@ export const DecisionCardView: React.FC<DecisionCardViewProps> = ({
                   >
                     <ExternalLink size={12} /> View Receipt Page
                   </a>
-                  {onGoToBrief && (
+                  {activeShareCard.status === 'signed' && onApplyRemoteSignOff ? (
                     <button
                       type="button"
                       className="btn btn-sm btn-emerald"
-                      onClick={() => {
-                        onGoToBrief();
-                        onClose();
-                      }}
+                      onClick={() => onApplyRemoteSignOff()}
                     >
-                      <ShieldCheck size={12} /> Open Locked Final Brief
+                      <ShieldCheck size={12} /> Apply Sign-Off &amp; Lock v1
                     </button>
+                  ) : (
+                    onGoToBrief && (
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-emerald"
+                        onClick={() => {
+                          onGoToBrief();
+                          onClose();
+                        }}
+                      >
+                        <ShieldCheck size={12} /> Open Locked Final Brief
+                      </button>
+                    )
                   )}
                 </div>
               </div>
@@ -258,7 +322,8 @@ export const DecisionCardView: React.FC<DecisionCardViewProps> = ({
                     disabled={shareBusy}
                     onClick={() => void onCheckShareStatus?.()}
                   >
-                    <RefreshCw size={12} /> Check Status
+                    <RefreshCw size={12} className={shareBusy ? 'spin-icon' : ''} />
+                    {shareBusy ? 'Checking...' : 'Check Status'}
                   </button>
                   <button
                     type="button"
@@ -271,6 +336,32 @@ export const DecisionCardView: React.FC<DecisionCardViewProps> = ({
                   </button>
                 </div>
 
+                {shareCheckFeedback && shareCheckFeedback.tone !== 'synced' && (
+                  <div
+                    role="status"
+                    className={`share-status-callout ${shareCheckFeedback.tone === 'error' ? 'is-error' : ''}`}
+                  >
+                    <div className="share-status-callout-head">
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>
+                        {shareCheckFeedback.tone === 'error' ? (
+                          <AlertCircle size={13} />
+                        ) : (
+                          <Clock size={13} />
+                        )}
+                        {shareCheckFeedback.tone === 'pending'
+                          ? 'No client sign-off yet'
+                          : shareCheckFeedback.tone === 'revoked'
+                            ? 'Link unavailable'
+                            : 'Unable to check status'}
+                      </span>
+                      <span style={{ fontSize: '0.71rem', fontWeight: 600, opacity: 0.82 }}>
+                        Checked {new Date(shareCheckFeedback.checkedAtIso).toLocaleTimeString()}
+                      </span>
+                    </div>
+                    <div>{shareCheckFeedback.message}</div>
+                  </div>
+                )}
+
                 <div style={{ fontSize: '0.73rem', color: 'var(--ink-muted)', marginTop: '0.55rem' }}>
                   Auto-syncs when your client submits on their device · Expires{' '}
                   {new Date(activeShareCard.expiresAtIso).toLocaleDateString()}.
@@ -280,11 +371,17 @@ export const DecisionCardView: React.FC<DecisionCardViewProps> = ({
           </div>
 
           <div className="dialog-foot">
-            <span style={{ fontSize: '0.76rem', color: 'var(--ink-muted)' }}>
-              {activeShareCard?.status === 'pending'
-                ? 'Polling for sign-off while tab is open'
-                : 'Ready to share asynchronously'}
-            </span>
+            {modalNotice ? (
+              <span className="modal-inline-notice" role="status">
+                <Check size={12} /> {modalNotice}
+              </span>
+            ) : (
+              <span style={{ fontSize: '0.76rem', color: 'var(--ink-muted)' }}>
+                {activeShareCard?.status === 'pending'
+                  ? 'Polling for sign-off while tab is open'
+                  : 'Ready to share asynchronously'}
+              </span>
+            )}
             <div style={{ display: 'flex', gap: '0.45rem', flexWrap: 'wrap', alignItems: 'center' }}>
               {activeShareCard?.status === 'pending' && (
                 <ChannelSendMenu
@@ -297,7 +394,7 @@ export const DecisionCardView: React.FC<DecisionCardViewProps> = ({
                     exclusions,
                     sourceMeta
                   )}
-                  onNotify={(msg) => onNotify?.(msg)}
+                  onNotify={(msg) => showModalNotice(msg)}
                 />
               )}
               <button type="button" className="btn btn-sm" onClick={onClose}>

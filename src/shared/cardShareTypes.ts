@@ -65,3 +65,9 @@ export interface BuilderShareCardRef {
   signedAtIso?: string;
   submission?: ClientSubmission;
 }
+
+export interface ShareCheckFeedback {
+  tone: 'pending' | 'synced' | 'mismatch' | 'revoked' | 'error';
+  message: string;
+  checkedAtIso: string;
+}

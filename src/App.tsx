@@ -589,8 +589,10 @@ export function App() {
         activeShareCard={ws.activeShareCard}
         shareBusy={ws.shareCardBusy}
         shareError={ws.shareCardError}
+        shareCheckFeedback={ws.shareCheckFeedback}
         onCreateShareCard={ws.handleCreateShareCard}
         onCheckShareStatus={() => ws.handleCheckShareCardStatus(true)}
+        onApplyRemoteSignOff={ws.handleApplyRemoteShareCard}
         onRevokeShareCard={ws.handleRevokeShareCard}
         onGoToBrief={() => {
           ws.setAppMode('scope');
@@ -617,7 +619,7 @@ export function App() {
         {ws.toastMsg ?? ''}
       </div>
 
-      {ws.toastMsg && (
+      {ws.toastMsg && !ws.importModalOpen && !ws.decisionCardOpen && !ws.slidesModalOpen && (
         <div className="toast" aria-hidden="true">
           {ws.toastMsg}
         </div>

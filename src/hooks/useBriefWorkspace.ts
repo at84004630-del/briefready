@@ -33,7 +33,7 @@ import type {
   HighlightSpan,
   SourceChannel,
 } from '../engine/types';
-import type { BuilderShareCardRef } from '../shared/cardShareTypes';
+import type { BuilderShareCardRef, ShareCheckFeedback } from '../shared/cardShareTypes';
 import {
   createHostedClientCard,
   fetchHostedClientCard,
@@ -385,6 +385,14 @@ export function useBriefWorkspace() {
   );
   const [shareCardBusy, setShareCardBusy] = useState(false);
   const [shareCardError, setShareCardError] = useState<string | null>(null);
+  const [shareCheckFeedback, setShareCheckFeedback] = useState<ShareCheckFeedback | null>(null);
+  const checkShareInFlightRef = useRef<Promise<void> | null>(null);
+
+  const resetShareCardSession = () => {
+    setActiveShareCard(null);
+    setShareCardError(null);
+    setShareCheckFeedback(null);
+  };
 
   const openModalTab = (tab: 'import' | 'advanced') => {
     setImportModalTab(tab);
@@ -538,8 +546,7 @@ export function useBriefWorkspace() {
     setSignedResolutions({});
     setBaseline(null);
     setCustomSlides(null);
-    setActiveShareCard(null);
-    setShareCardError(null);
+    resetShareCardSession();
     setFollowUpMsg('');
     setEditedBrief(EMPTY_BRIEF);
     setEditedChecklist([]);
@@ -553,8 +560,7 @@ export function useBriefWorkspace() {
     setSignedResolutions({});
     setBaseline(null);
     setCustomSlides(null);
-    setActiveShareCard(null);
-    setShareCardError(null);
+    resetShareCardSession();
     setFollowUpMsg('');
     setRawRequest('');
   };
@@ -573,8 +579,7 @@ export function useBriefWorkspace() {
       setSignedResolutions({});
       setBaseline(null);
       setCustomSlides(null);
-      setActiveShareCard(null);
-      setShareCardError(null);
+      resetShareCardSession();
       setFollowUpMsg('');
       setEditedBrief(EMPTY_BRIEF);
       setEditedChecklist([]);
@@ -709,8 +714,7 @@ export function useBriefWorkspace() {
     setSourceMeta({});
     setBuilderResolutions({});
     setSignedResolutions({});
-    setActiveShareCard(null);
-    setShareCardError(null);
+    resetShareCardSession();
     setEditedBrief(demoAnalysis.brief);
     setEditedChecklist(demoAnalysis.checklist);
     setEditedQuestions(demoAnalysis.questions);
@@ -787,6 +791,7 @@ export function useBriefWorkspace() {
 
   const handleCreateShareCard = async () => {
     setShareCardError(null);
+    setShareCheckFeedback(null);
     setShareCardBusy(true);
     try {
       const res = await createHostedClientCard({
@@ -816,64 +821,121 @@ export function useBriefWorkspace() {
     }
   };
 
+  const applyRemoteSignedSubmission = (submission: ClientSubmission, token: string) => {
+    handleDecisionCardSubmit(submission, token);
+    setActiveShareCard((prev) =>
+      prev
+        ? {
+            ...prev,
+            requestSignature: computeRequestSignature(analysis.rawRequest, analysis.domain),
+            status: 'applied',
+            signedBy: submission.respondentName,
+            signedAtIso: submission.submittedAt,
+            submission,
+          }
+        : prev
+    );
+    setShareCheckFeedback({
+      tone: 'synced',
+      message: `Signed off by ${submission.respondentName} and synced to Final Brief + Baseline v1.`,
+      checkedAtIso: new Date().toISOString(),
+    });
+  };
+
+  const handleApplyRemoteShareCard = () => {
+    if (!activeShareCard?.submission) return;
+    applyRemoteSignedSubmission(activeShareCard.submission, activeShareCard.token);
+  };
+
   const handleCheckShareCardStatus = async (manual = false) => {
     if (!activeShareCard || activeShareCard.status === 'revoked') return;
-    if (manual) setShareCardBusy(true);
-    setShareCardError(null);
+    if (checkShareInFlightRef.current) {
+      if (manual) {
+        setShareCardBusy(true);
+        try {
+          await checkShareInFlightRef.current;
+        } finally {
+          setShareCardBusy(false);
+        }
+      }
+      return;
+    }
 
-    try {
-      const remote = await fetchHostedClientCard(activeShareCard.token);
-      if (remote.status === 'signed' && remote.submission) {
-        const expectedSig = computeRequestSignature(analysis.rawRequest, analysis.domain);
-        if (activeShareCard.requestSignature === expectedSig) {
-          if (activeShareCard.status !== 'applied') {
-            handleDecisionCardSubmit(remote.submission, remote.token);
+    const runCheck = async () => {
+      if (manual) setShareCardBusy(true);
+      setShareCardError(null);
+
+      try {
+        const remote = await fetchHostedClientCard(activeShareCard.token);
+        const nowIso = new Date().toISOString();
+
+        if (remote.status === 'signed' && remote.submission) {
+          const expectedSig = computeRequestSignature(analysis.rawRequest, analysis.domain);
+          if (activeShareCard.requestSignature === expectedSig) {
+            if (activeShareCard.status !== 'applied') {
+              applyRemoteSignedSubmission(remote.submission, remote.token);
+            }
+          } else {
             setActiveShareCard((prev) =>
               prev
                 ? {
                     ...prev,
-                    status: 'applied',
+                    status: 'signed',
                     signedBy: remote.submission!.respondentName,
                     signedAtIso: remote.submission!.submittedAt,
                     submission: remote.submission,
                   }
                 : prev
             );
+            setShareCheckFeedback({
+              tone: 'mismatch',
+              message: `Remote sign-off received from ${remote.submission.respondentName}, after your local request changed. Review below and click Apply Sign-Off if needed.`,
+              checkedAtIso: nowIso,
+            });
+            if (manual) {
+              showToast(`Remote sign-off received for "${activeShareCard.briefTitle}"`);
+            }
           }
-        } else {
-          setActiveShareCard((prev) =>
-            prev
-              ? {
-                  ...prev,
-                  status: 'signed',
-                  signedBy: remote.submission!.respondentName,
-                  signedAtIso: remote.submission!.submittedAt,
-                  submission: remote.submission,
-                }
-              : prev
-          );
-          if (manual) {
-            showToast(
-              `Remote sign-off received for "${activeShareCard.briefTitle}" — open that project to apply.`
-            );
-          }
+        } else if (manual) {
+          setShareCheckFeedback({
+            tone: 'pending',
+            message:
+              'Still waiting — your client has not submitted sign-off yet. Share the link or click "Open Client View", finish all steps, and click "Confirm & Lock Scope v1".',
+            checkedAtIso: nowIso,
+          });
+          showToast('Still waiting for client response');
         }
-      } else if (manual) {
-        showToast('Still waiting for client response');
+      } catch (err) {
+        const status = (err as { status?: number })?.status;
+        const nowIso = new Date().toISOString();
+        if (status === 404 || status === 410) {
+          setActiveShareCard((prev) => (prev ? { ...prev, status: 'revoked' } : prev));
+          setShareCheckFeedback({
+            tone: 'revoked',
+            message: 'This hosted link has expired or was revoked.',
+            checkedAtIso: nowIso,
+          });
+          if (manual) showToast('Share link is expired or revoked');
+        } else if (manual) {
+          const msg = err instanceof Error ? err.message : 'Could not check share link status';
+          setShareCardError(msg);
+          setShareCheckFeedback({
+            tone: 'error',
+            message: msg,
+            checkedAtIso: nowIso,
+          });
+          showToast(msg);
+        }
+      } finally {
+        if (manual) setShareCardBusy(false);
       }
-    } catch (err) {
-      const status = (err as { status?: number })?.status;
-      if (status === 404 || status === 410) {
-        setActiveShareCard((prev) => (prev ? { ...prev, status: 'revoked' } : prev));
-        if (manual) showToast('Share link is expired or revoked');
-      } else if (manual) {
-        const msg = err instanceof Error ? err.message : 'Could not check share link status';
-        setShareCardError(msg);
-        showToast(msg);
-      }
-    } finally {
-      if (manual) setShareCardBusy(false);
-    }
+    };
+
+    const promise = runCheck().finally(() => {
+      checkShareInFlightRef.current = null;
+    });
+    checkShareInFlightRef.current = promise;
+    await promise;
   };
 
   const handleRevokeShareCard = async () => {
@@ -883,6 +945,7 @@ export function useBriefWorkspace() {
     try {
       await revokeHostedClientCard(activeShareCard.token, activeShareCard.manageSecret);
       setActiveShareCard((prev) => (prev ? { ...prev, status: 'revoked' } : prev));
+      setShareCheckFeedback(null);
       showToast('Revoked Client Card link');
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Unable to revoke link';
@@ -893,12 +956,15 @@ export function useBriefWorkspace() {
     }
   };
 
+  const latestShareCheckRef = useRef(handleCheckShareCardStatus);
+  latestShareCheckRef.current = handleCheckShareCardStatus;
+
   useEffect(() => {
     if (!activeShareCard || activeShareCard.status !== 'pending') return;
 
     const pollIfVisible = () => {
       if (document.visibilityState === 'visible') {
-        void handleCheckShareCardStatus(false);
+        void latestShareCheckRef.current(false);
       }
     };
 
@@ -912,7 +978,7 @@ export function useBriefWorkspace() {
       document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
       window.clearInterval(intervalId);
     };
-  }, [activeShareCard?.token, activeShareCard?.status, analysis.rawRequest, analysis.domain]);
+  }, [activeShareCard?.token, activeShareCard?.status]);
 
   const buildCurrentPackage = (): AnalysisResult => ({
     ...analysis,
@@ -1058,8 +1124,7 @@ export function useBriefWorkspace() {
     setSignedResolutions({});
     setBaseline(null);
     setCustomSlides(null);
-    setActiveShareCard(null);
-    setShareCardError(null);
+    resetShareCardSession();
     setFollowUpMsg('');
     setEditedBrief(EMPTY_BRIEF);
     setEditedChecklist([]);
@@ -1153,8 +1218,10 @@ export function useBriefWorkspace() {
     currentExclusions,
     shareCardBusy,
     shareCardError,
+    shareCheckFeedback,
     handleCreateShareCard,
     handleCheckShareCardStatus,
+    handleApplyRemoteShareCard,
     handleRevokeShareCard,
   };
 }
