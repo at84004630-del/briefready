@@ -1,15 +1,35 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AlertCircle, Cloud, FileUp, Shield, Sparkles, Webhook, X } from 'lucide-react';
+import {
+  AlertCircle,
+  CheckCircle2,
+  Cloud,
+  FileUp,
+  Send,
+  Shield,
+  Sparkles,
+  Webhook,
+  X,
+} from 'lucide-react';
 import type { SourceChannel } from '../engine/types';
 import { parseInboundPayload, readTextUpload, redactLocalPii } from '../engine/sanitizer';
 import type { HybridConfig } from '../engine/hybridClient';
 import { useModalDialog } from '../hooks/useModalDialog';
+
+interface WebhookFeedbackState {
+  tone: 'ok' | 'error';
+  message: string;
+  checkedAtIso: string;
+}
 
 interface ImportModalProps {
   open: boolean;
   initialTab?: 'import' | 'advanced';
   hybridConfig: HybridConfig;
   webhookUrl: string;
+  webhookAuthToken?: string;
+  linearTeamId?: string;
+  webhookBusy?: boolean;
+  webhookFeedback?: WebhookFeedbackState | null;
   onClose: () => void;
   onImportText: (
     cleanedText: string,
@@ -18,7 +38,17 @@ interface ImportModalProps {
     sender?: string,
     subject?: string
   ) => void;
-  onSaveIntegrations: (hybrid: HybridConfig, webhookUrl: string) => void;
+  onSaveIntegrations: (
+    hybrid: HybridConfig,
+    webhookUrl: string,
+    webhookAuthToken?: string,
+    linearTeamId?: string
+  ) => void;
+  onTestWebhook?: (
+    targetUrl: string,
+    authToken?: string,
+    linearTeamId?: string
+  ) => Promise<void>;
 }
 
 const SAMPLE_SLACK_JSON = JSON.stringify(
@@ -48,9 +78,14 @@ export const ImportModal: React.FC<ImportModalProps> = ({
   initialTab = 'import',
   hybridConfig,
   webhookUrl,
+  webhookAuthToken = '',
+  linearTeamId = '',
+  webhookBusy = false,
+  webhookFeedback = null,
   onClose,
   onImportText,
   onSaveIntegrations,
+  onTestWebhook,
 }) => {
   const { dialogRef, handlePointerDown, handlePointerUp } = useModalDialog(open, onClose);
 
@@ -66,6 +101,8 @@ export const ImportModal: React.FC<ImportModalProps> = ({
   const [apiKey, setApiKey] = useState<string>(hybridConfig.apiKey ?? '');
   const [model, setModel] = useState<HybridConfig['model']>(hybridConfig.model ?? 'gemini-4-hydrogen');
   const [outWebhook, setOutWebhook] = useState<string>(webhookUrl);
+  const [whAuthToken, setWhAuthToken] = useState<string>(webhookAuthToken);
+  const [whLinearTeam, setWhLinearTeam] = useState<string>(linearTeamId);
 
   useEffect(() => {
     if (!open) {
@@ -80,8 +117,10 @@ export const ImportModal: React.FC<ImportModalProps> = ({
       setApiKey(hybridConfig.apiKey ?? '');
       setModel(hybridConfig.model ?? 'gemini-4-hydrogen');
       setOutWebhook(webhookUrl);
+      setWhAuthToken(webhookAuthToken);
+      setWhLinearTeam(linearTeamId);
     }
-  }, [open, initialTab, hybridConfig, webhookUrl]);
+  }, [open, initialTab, hybridConfig, webhookUrl, webhookAuthToken, linearTeamId]);
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const inputEl = e.currentTarget;
@@ -127,7 +166,9 @@ export const ImportModal: React.FC<ImportModalProps> = ({
     e.preventDefault();
     onSaveIntegrations(
       { enabled: aiEnabled, proxyUrl: proxyUrl.trim(), apiKey: apiKey.trim(), model },
-      outWebhook.trim()
+      outWebhook.trim(),
+      whAuthToken.trim(),
+      whLinearTeam.trim()
     );
     if (modalTab === 'import') {
       if (!hasCleanedContent) {
@@ -301,10 +342,11 @@ export const ImportModal: React.FC<ImportModalProps> = ({
                 <div className="doc-block-head">
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', fontWeight: 700, fontSize: '0.86rem' }}>
                     <Sparkles size={15} color="var(--cobalt)" />
-                    Hybrid Gemini AI + Quote Check
+                    Keyless Gemini AI + Quote Gate
                   </span>
                   <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.8rem', fontWeight: 700, cursor: 'pointer' }}>
                     <input
+                      id="hybrid-ai-toggle"
                       type="checkbox"
                       checked={aiEnabled}
                       onChange={(e) => setAiEnabled(e.target.checked)}
@@ -313,7 +355,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
                   </label>
                 </div>
                 <p style={{ margin: '0.2rem 0 0.65rem', fontSize: '0.79rem', color: 'var(--ink-secondary)' }}>
-                  Emails, phones, and secrets are masked locally before transit. Every AI result must match a verbatim quote or it is automatically rejected.
+                  No API key needed—uses BriefReady&rsquo;s rate-limited relay (<code>/api/analyze-hybrid</code>). Emails, phones, and secrets stay masked locally (<code>[EMAIL_1]</code>, <code>[PHONE_1]</code>, <code>[SECRET_1]</code>), and every AI claim without a verbatim client quote is automatically rejected.
                 </p>
 
                 {piiPreview.redactions.length > 0 && (
@@ -325,73 +367,159 @@ export const ImportModal: React.FC<ImportModalProps> = ({
                   </div>
                 )}
 
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.55rem' }}>
-                  <div>
-                    <label htmlFor="hybrid-model-select" className="doc-label" style={{ display: 'block', marginBottom: '0.2rem' }}>
-                      Model
-                    </label>
-                    <select
-                      id="hybrid-model-select"
-                      value={model}
-                      onChange={(e) => setModel(e.target.value as HybridConfig['model'])}
-                      className="field-input"
-                      style={{ width: '100%' }}
-                    >
-                      <option value="gemini-4-hydrogen">gemini-4-hydrogen (Balanced)</option>
-                      <option value="gemini-4-argon">gemini-4-argon (Complex)</option>
-                      <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (Fast)</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label htmlFor="hybrid-proxy-input" className="doc-label" style={{ display: 'block', marginBottom: '0.2rem' }}>
-                      Proxy URL (Optional)
-                    </label>
-                    <input
-                      id="hybrid-proxy-input"
-                      type="url"
-                      placeholder="https://your-proxy/api/analyze"
-                      value={proxyUrl}
-                      onChange={(e) => setProxyUrl(e.target.value)}
-                      className="field-input"
-                      style={{ width: '100%' }}
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="hybrid-key-input" className="doc-label" style={{ display: 'block', marginBottom: '0.2rem' }}>
-                      Session API Key (Optional)
-                    </label>
-                    <input
-                      id="hybrid-key-input"
-                      type="password"
-                      placeholder="Memory-only Gemini key"
-                      value={apiKey}
-                      onChange={(e) => setApiKey(e.target.value)}
-                      className="field-input"
-                      style={{ width: '100%' }}
-                    />
-                  </div>
+                <div>
+                  <label htmlFor="hybrid-model-select" className="doc-label" style={{ display: 'block', marginBottom: '0.2rem' }}>
+                    Model Preset
+                  </label>
+                  <select
+                    id="hybrid-model-select"
+                    value={model}
+                    onChange={(e) => setModel(e.target.value as HybridConfig['model'])}
+                    className="field-input"
+                    style={{ width: '100%' }}
+                  >
+                    <option value="gemini-4-hydrogen">gemini-4-hydrogen (Balanced)</option>
+                    <option value="gemini-4-argon">gemini-4-argon (Complex RFPs)</option>
+                    <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (Fast)</option>
+                  </select>
                 </div>
+
+                <details style={{ marginTop: '0.65rem' }}>
+                  <summary style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--ink-muted)', cursor: 'pointer' }}>
+                    Advanced: Bring your own Gemini key or custom proxy
+                  </summary>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.55rem', marginTop: '0.5rem' }}>
+                    <div>
+                      <label htmlFor="hybrid-proxy-input" className="doc-label" style={{ display: 'block', marginBottom: '0.2rem' }}>
+                        Custom Proxy URL
+                      </label>
+                      <input
+                        id="hybrid-proxy-input"
+                        type="url"
+                        placeholder="https://your-proxy/api/analyze"
+                        value={proxyUrl}
+                        onChange={(e) => setProxyUrl(e.target.value)}
+                        className="field-input"
+                        style={{ width: '100%' }}
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="hybrid-key-input" className="doc-label" style={{ display: 'block', marginBottom: '0.2rem' }}>
+                        Session API Key
+                      </label>
+                      <input
+                        id="hybrid-key-input"
+                        type="password"
+                        placeholder="Memory-only Gemini key"
+                        value={apiKey}
+                        onChange={(e) => setApiKey(e.target.value)}
+                        className="field-input"
+                        style={{ width: '100%' }}
+                      />
+                    </div>
+                  </div>
+                </details>
               </div>
 
-              <div className="doc-block">
+              <div className="doc-block" style={{ marginBottom: 0 }}>
                 <div className="doc-block-head">
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', fontWeight: 700, fontSize: '0.86rem' }}>
                     <Webhook size={15} color="var(--emerald)" />
-                    Outbound Webhook (Slack / Zapier / n8n)
+                    Zero-CORS Webhook Relay
                   </span>
+                  <span className="sheet-pill-muted">Slack · Zapier · n8n · Linear</span>
                 </div>
+                <p style={{ margin: '0.15rem 0 0.55rem', fontSize: '0.78rem', color: 'var(--ink-secondary)' }}>
+                  Pushes confirmed requirements, TBC risks, and open questions via <code>/api/webhook-push</code>—zero browser CORS errors.
+                </p>
+
                 <label htmlFor="outbound-webhook-url" className="visually-hidden">
                   Webhook URL
                 </label>
-                <input
-                  id="outbound-webhook-url"
-                  type="url"
-                  placeholder="https://hooks.slack.com/services/..."
-                  value={outWebhook}
-                  onChange={(e) => setOutWebhook(e.target.value)}
-                  className="field-input"
-                  style={{ width: '100%' }}
-                />
+                <div style={{ display: 'flex', gap: '0.45rem', flexWrap: 'wrap', alignItems: 'center' }}>
+                  <input
+                    id="outbound-webhook-url"
+                    type="url"
+                    placeholder="https://hooks.slack.com/services/... or https://hooks.zapier.com/..."
+                    value={outWebhook}
+                    onChange={(e) => setOutWebhook(e.target.value)}
+                    className="field-input"
+                    style={{ flex: 1, minWidth: 220 }}
+                  />
+                  {onTestWebhook && (
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      disabled={webhookBusy || !outWebhook.trim()}
+                      onClick={() => void onTestWebhook(outWebhook, whAuthToken, whLinearTeam)}
+                    >
+                      <Send size={12} /> {webhookBusy ? 'Sending...' : 'Test Relay'}
+                    </button>
+                  )}
+                </div>
+
+                {webhookFeedback && (
+                  <div
+                    role="status"
+                    className={`share-status-callout ${webhookFeedback.tone === 'error' ? 'is-error' : ''}`}
+                    style={
+                      webhookFeedback.tone === 'ok'
+                        ? {
+                            background: 'var(--emerald-soft)',
+                            borderColor: 'var(--emerald-border)',
+                            color: 'var(--emerald)',
+                          }
+                        : undefined
+                    }
+                  >
+                    <div className="share-status-callout-head">
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>
+                        {webhookFeedback.tone === 'ok' ? <CheckCircle2 size={13} /> : <AlertCircle size={13} />}
+                        {webhookFeedback.tone === 'ok' ? 'Webhook Delivered' : 'Webhook Relay Error'}
+                      </span>
+                      <span style={{ fontSize: '0.71rem', opacity: 0.8 }}>
+                        {new Date(webhookFeedback.checkedAtIso).toLocaleTimeString()}
+                      </span>
+                    </div>
+                    <div>{webhookFeedback.message}</div>
+                  </div>
+                )}
+
+                <details style={{ marginTop: '0.6rem' }}>
+                  <summary style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--ink-muted)', cursor: 'pointer' }}>
+                    Optional: Linear GraphQL key or custom Bearer token (session-only)
+                  </summary>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.55rem', marginTop: '0.5rem' }}>
+                    <div>
+                      <label htmlFor="webhook-auth-input" className="doc-label" style={{ display: 'block', marginBottom: '0.2rem' }}>
+                        Authorization Header / Key
+                      </label>
+                      <input
+                        id="webhook-auth-input"
+                        type="password"
+                        placeholder="Linear API key or Bearer token"
+                        value={whAuthToken}
+                        onChange={(e) => setWhAuthToken(e.target.value)}
+                        className="field-input"
+                        style={{ width: '100%' }}
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="linear-team-input" className="doc-label" style={{ display: 'block', marginBottom: '0.2rem' }}>
+                        Linear Team ID (Direct GraphQL)
+                      </label>
+                      <input
+                        id="linear-team-input"
+                        type="text"
+                        placeholder="Only for api.linear.app/graphql"
+                        value={whLinearTeam}
+                        onChange={(e) => setWhLinearTeam(e.target.value)}
+                        className="field-input"
+                        style={{ width: '100%' }}
+                      />
+                    </div>
+                  </div>
+                </details>
               </div>
             </div>
           )}

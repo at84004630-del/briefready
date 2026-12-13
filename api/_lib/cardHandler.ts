@@ -12,33 +12,9 @@ import {
   CardStoreNotConfiguredError,
   CardStorePreconditionError,
 } from './cardStore.js';
+import { jsonResponse, readJsonBody } from './httpUtils.js';
 
-const MAX_BODY_BYTES = 32_768;
-
-export function jsonResponse(data: unknown, status = 200): Response {
-  return new Response(JSON.stringify(data), {
-    status,
-    headers: {
-      'Content-Type': 'application/json; charset=utf-8',
-      'Cache-Control': 'no-store',
-    },
-  });
-}
-
-async function readJsonBody(request: Request): Promise<{ ok: true; data: unknown } | { ok: false; status: number; error: string }> {
-  const rawText = await request.text();
-  if (rawText.length > MAX_BODY_BYTES) {
-    return { ok: false, status: 413, error: 'Request payload exceeds 32 KB limit.' };
-  }
-  if (!rawText.trim()) {
-    return { ok: false, status: 400, error: 'Empty request body.' };
-  }
-  try {
-    return { ok: true, data: JSON.parse(rawText) };
-  } catch {
-    return { ok: false, status: 400, error: 'Malformed JSON body.' };
-  }
-}
+export { jsonResponse };
 
 export async function handleCreateCardRequest(
   request: Request,

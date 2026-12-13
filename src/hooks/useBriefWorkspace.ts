@@ -15,7 +15,12 @@ import {
   exportFullPackageMarkdown,
   exportWebhookPayload,
 } from '../engine/exporters';
-import { analyzeWithHybridCascade, type HybridConfig } from '../engine/hybridClient';
+import {
+  analyzeWithHybridCascadeDetailed,
+  type HybridConfig,
+} from '../engine/hybridClient';
+import type { HybridRunStatus } from '../shared/relayTypes';
+import { pushWebhookViaRelay, RelayApiError } from '../services/relayApi';
 import { SAMPLE_REQUESTS } from '../engine/samples';
 import { parseInboundPayload, readTextUpload } from '../engine/sanitizer';
 import type {
@@ -386,6 +391,16 @@ export function useBriefWorkspace() {
   const [shareCardBusy, setShareCardBusy] = useState(false);
   const [shareCardError, setShareCardError] = useState<string | null>(null);
   const [shareCheckFeedback, setShareCheckFeedback] = useState<ShareCheckFeedback | null>(null);
+  const [hybridStatus, setHybridStatus] = useState<HybridRunStatus>('idle');
+  const [hybridStatusNote, setHybridStatusNote] = useState<string | null>(null);
+  const [webhookAuthToken, setWebhookAuthToken] = useState<string>('');
+  const [linearTeamId, setLinearTeamId] = useState<string>('');
+  const [webhookBusy, setWebhookBusy] = useState<boolean>(false);
+  const [webhookFeedback, setWebhookFeedback] = useState<{
+    tone: 'ok' | 'error';
+    message: string;
+    checkedAtIso: string;
+  } | null>(null);
   const checkShareInFlightRef = useRef<Promise<void> | null>(null);
 
   const resetShareCardSession = () => {
@@ -429,23 +444,45 @@ export function useBriefWorkspace() {
   );
 
   useEffect(() => {
-    let cancelled = false;
     setAnalysis(deterministicAnalysis);
 
-    if (hybridConfig.enabled && deterministicAnalysis.rawRequest.trim()) {
-      analyzeWithHybridCascade(
+    const cleanText = deterministicAnalysis.rawRequest.trim();
+    if (!hybridConfig.enabled || !cleanText) {
+      setHybridStatus('idle');
+      setHybridStatusNote(null);
+      return;
+    }
+
+    const wordCount = cleanText.split(/\s+/).filter(Boolean).length;
+    if (wordCount < 8) {
+      setHybridStatus('idle');
+      setHybridStatusNote('Waiting for at least 8 words before running AI wording check.');
+      return;
+    }
+
+    let cancelled = false;
+    const controller = new AbortController();
+    setHybridStatus('analyzing');
+    setHybridStatusNote('Checking wording with PII-masked AI...');
+
+    const timer = window.setTimeout(() => {
+      void analyzeWithHybridCascadeDetailed(
         rawRequest,
         { domain: domainOverride, channel: sourceChannel },
-        hybridConfig
-      ).then((hybridRes) => {
-        if (!cancelled) {
-          setAnalysis(hybridRes);
-        }
+        hybridConfig,
+        { signal: controller.signal }
+      ).then((outcome) => {
+        if (cancelled) return;
+        setAnalysis(outcome.result);
+        setHybridStatus(outcome.status);
+        setHybridStatusNote(outcome.message ?? null);
       });
-    }
+    }, 750);
 
     return () => {
       cancelled = true;
+      window.clearTimeout(timer);
+      controller.abort();
     };
   }, [rawRequest, domainOverride, sourceChannel, hybridConfig, deterministicAnalysis]);
 
@@ -987,23 +1024,72 @@ export function useBriefWorkspace() {
     questions: editedQuestions,
   });
 
-  const handleSendWebhook = async () => {
-    if (!webhookUrl.trim()) {
-      setImportModalOpen(true);
-      return;
+  const deliverWebhook = async (options?: {
+    targetUrl?: string;
+    authToken?: string;
+    linearTeamId?: string;
+    isTest?: boolean;
+  }): Promise<boolean> => {
+    const resolvedUrl = (options?.targetUrl ?? webhookUrl).trim();
+    if (!resolvedUrl) {
+      openModalTab('advanced');
+      return false;
     }
+
+    setWebhookBusy(true);
+    setWebhookFeedback(null);
     const payload = exportWebhookPayload(buildCurrentPackage(), baseline);
+
     try {
-      const res = await fetch(webhookUrl.trim(), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
+      const res = await pushWebhookViaRelay({
+        targetUrl: resolvedUrl,
+        payload,
+        authToken: (options?.authToken ?? webhookAuthToken).trim() || undefined,
+        linearTeamId: (options?.linearTeamId ?? linearTeamId).trim() || undefined,
+        isTest: Boolean(options?.isTest),
       });
-      if (res.ok) showToast('Sent BriefReady payload to webhook');
-      else showToast(`Webhook returned HTTP ${res.status}`);
-    } catch {
-      showToast('Webhook blocked by CORS — download .md instead');
+      const providerLabel =
+        res.provider === 'n8n'
+          ? 'n8n'
+          : res.provider.charAt(0).toUpperCase() + res.provider.slice(1);
+      const msg = options?.isTest
+        ? `Test ping delivered to ${providerLabel} (HTTP ${res.upstreamStatus})`
+        : `Sent BriefReady package to ${providerLabel} (HTTP ${res.upstreamStatus})`;
+      setWebhookFeedback({ tone: 'ok', message: msg, checkedAtIso: res.deliveredAtIso });
+      showToast(msg);
+      return true;
+    } catch (err) {
+      const msg =
+        err instanceof RelayApiError || err instanceof Error
+          ? err.message
+          : 'Unable to relay webhook right now.';
+      setWebhookFeedback({
+        tone: 'error',
+        message: msg,
+        checkedAtIso: new Date().toISOString(),
+      });
+      showToast(msg);
+      return false;
+    } finally {
+      setWebhookBusy(false);
     }
+  };
+
+  const handleSendWebhook = async () => {
+    await deliverWebhook({ isTest: false });
+  };
+
+  const handleTestWebhook = async (
+    targetUrl: string,
+    authToken?: string,
+    teamId?: string
+  ): Promise<void> => {
+    await deliverWebhook({
+      targetUrl,
+      authToken,
+      linearTeamId: teamId,
+      isTest: true,
+    });
   };
 
   const handleDownloadBrief = async (format: BriefDownloadFormat) => {
@@ -1152,8 +1238,17 @@ export function useBriefWorkspace() {
     sourceMeta,
     hybridConfig,
     setHybridConfig,
+    hybridStatus,
+    hybridStatusNote,
     webhookUrl,
     setWebhookUrl,
+    webhookAuthToken,
+    setWebhookAuthToken,
+    linearTeamId,
+    setLinearTeamId,
+    webhookBusy,
+    webhookFeedback,
+    setWebhookFeedback,
     analysis,
     editedBrief,
     setEditedBrief,
@@ -1209,6 +1304,7 @@ export function useBriefWorkspace() {
     handleLoadScopeCreepDemo,
     handleDecisionCardSubmit,
     handleSendWebhook,
+    handleTestWebhook,
     handleDownloadBrief,
     handleDownloadSlidesPdf,
     handleResetSlidesFromBrief,

@@ -6,6 +6,7 @@ import type {
   ClientQuestion,
   DraftBrief,
 } from './types';
+import type { BriefReadyWebhookPackage } from '../shared/relayTypes';
 
 function capitalizeLine(s: string): string {
   const t = s.trim();
@@ -548,11 +549,33 @@ export function exportMailtoUri(questions: ClientQuestion[], briefTitle: string)
   return `mailto:?subject=${subject}&body=${body}`;
 }
 
+/** Builds the structured JSON package sent to webhook automations (Slack, Zapier, n8n, Linear). */
 export function exportWebhookPayload(
   result: AnalysisResult,
   baseline: BaselineSnapshot | null
-): Record<string, unknown> {
-  const tbcCount = result.brief.fields.filter((f) => f.isTbc).length;
+): BriefReadyWebhookPackage {
+  const tbcFields = result.brief.fields.filter((f) => f.isTbc);
+  const confirmedRequirements = result.findings
+    .filter((f) => f.status === 'Confirmed' && f.citation)
+    .map((f) => ({
+      category: f.category,
+      title: f.title,
+      quote: f.citation!.quote,
+    }));
+
+  const missingDecisions = result.decisions
+    .filter((d) => d.status === 'Missing')
+    .map((d) => ({ topic: d.label, reason: d.summary }));
+
+  const unclearWording = result.findings
+    .filter((f) => f.status === 'Unclear')
+    .map((f) => ({
+      phrase: f.citation?.quote || f.title,
+      note: f.detail,
+    }));
+
+  const includedQuestions = result.questions.filter((q) => q.included);
+
   return {
     tool: 'BriefReady',
     version: '2.0',
@@ -561,14 +584,22 @@ export function exportWebhookPayload(
     domainPack: result.domain,
     readinessPct: result.stats.readinessPct,
     decisionsSettled: `${result.stats.decisionsSettled}/${result.stats.decisionsTotal}`,
-    tbcFieldsRemaining: tbcCount,
+    tbcFieldsRemaining: tbcFields.length,
     baselineLocked: Boolean(baseline),
     baselineLockedAt: baseline?.lockedAt ?? null,
     summaryText: `BriefReady Audit (${result.brief.title}): ${result.stats.confirmed} Confirmed, ${result.stats.unclear} Unclear, ${result.stats.missing} Missing, ${result.contradictions.length} Contradiction(s). Readiness: ${result.stats.readinessPct}%.`,
-    text: `*BriefReady Audit — ${result.brief.title}*\n• Readiness: ${result.stats.readinessPct}% (${result.stats.decisionsSettled}/${result.stats.decisionsTotal} decisions)\n• Confirmed: ${result.stats.confirmed} | Unclear: ${result.stats.unclear} | Missing: ${result.stats.missing} | Out of Scope: ${result.stats.outOfScope}\n• Unsettled Fields: ${tbcCount}`,
+    text: `*BriefReady Audit — ${result.brief.title}*\n• Readiness: ${result.stats.readinessPct}% (${result.stats.decisionsSettled}/${result.stats.decisionsTotal} decisions)\n• Confirmed: ${result.stats.confirmed} | Unclear: ${result.stats.unclear} | Missing: ${result.stats.missing} | Out of Scope: ${result.stats.outOfScope}\n• Unsettled Fields: ${tbcFields.length}`,
+    confirmedRequirements,
+    tbcRisks: {
+      contradictions: result.contradictions.map((c) => ({ title: c.title, detail: c.detail })),
+      missingDecisions,
+      unclearWording,
+      unsettledFields: tbcFields.map((f) => f.label),
+    },
+    openQuestions: includedQuestions.map((q) => ({ topic: q.topic, question: q.question })),
     brief: result.brief,
     checklist: result.checklist,
-    questions: result.questions.filter((q) => q.included),
+    questions: includedQuestions,
   };
 }
 

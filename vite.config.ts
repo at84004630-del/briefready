@@ -14,14 +14,19 @@ import {
   resolveConfiguredCardStore,
   type CardStoreAdapter,
 } from './api/_lib/cardStore';
+import { handleAnalyzeHybridRequest } from './api/_lib/hybridRelay';
+import { handleWebhookPushRequest } from './api/_lib/webhookRelay';
 
-function attachCardApiMiddleware(
+function attachApiMiddleware(
   middlewares: Connect.Server,
   resolveStore: () => CardStoreAdapter
 ) {
   middlewares.use(async (req, res, next) => {
     const reqUrl = req.url ?? '/';
-    if (!reqUrl.startsWith('/api/cards')) {
+    const isCardRoute = reqUrl.startsWith('/api/cards');
+    const isWebhookRoute = /^\/api\/webhook-push\/?(\?.*)?$/.test(reqUrl);
+    const isHybridRoute = /^\/api\/analyze-hybrid\/?(\?.*)?$/.test(reqUrl);
+    if (!isCardRoute && !isWebhookRoute && !isHybridRoute) {
       return next();
     }
 
@@ -52,7 +57,17 @@ function attachCardApiMiddleware(
       });
 
       let webRes: Response;
-      if (/^\/api\/cards\/?(\?.*)?$/.test(reqUrl)) {
+      if (isWebhookRoute) {
+        webRes =
+          method === 'POST'
+            ? await handleWebhookPushRequest(webReq)
+            : jsonResponse({ error: 'Method not allowed' }, 405);
+      } else if (isHybridRoute) {
+        webRes =
+          method === 'POST'
+            ? await handleAnalyzeHybridRequest(webReq)
+            : jsonResponse({ error: 'Method not allowed' }, 405);
+      } else if (/^\/api\/cards\/?(\?.*)?$/.test(reqUrl)) {
         webRes =
           method === 'POST'
             ? await handleCreateCardRequest(webReq, resolveStore)
@@ -93,12 +108,12 @@ export default defineConfig({
   plugins: [
     react(),
     {
-      name: 'briefready-card-api-dev',
+      name: 'briefready-api-dev',
       configureServer(server) {
-        attachCardApiMiddleware(server.middlewares, getLocalDevStore());
+        attachApiMiddleware(server.middlewares, getLocalDevStore());
       },
       configurePreviewServer(server) {
-        attachCardApiMiddleware(server.middlewares, getLocalDevStore());
+        attachApiMiddleware(server.middlewares, getLocalDevStore());
       },
     },
   ],

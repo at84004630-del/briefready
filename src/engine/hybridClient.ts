@@ -1,11 +1,4 @@
-import type {
-  AnalysisResult,
-  AuditFinding,
-  DecisionDimensionKey,
-  DomainPackKey,
-  FindingCategory,
-  RequirementStatus,
-} from './types';
+import type { AnalysisResult, AuditFinding } from './types';
 import {
   analyzeProjectRequest,
   computeAnalysisStats,
@@ -19,24 +12,50 @@ import {
 } from './briefBuilder';
 import { normalizeQuoteMatch, redactLocalPii, restorePii } from './sanitizer';
 import { assessAmbiguitySpread, detectContradictions } from './riskAndDiff';
-
-interface HybridCandidateClaim {
-  status: RequirementStatus;
-  category: FindingCategory;
-  title: string;
-  detail: string;
-  exact_verbatim_quote: string | null;
-  decisionKey?: DecisionDimensionKey;
-  suggestedQuestion?: string;
-  priority?: 'P1' | 'P2' | 'P3';
-}
+import type {
+  HybridCandidateClaim,
+  HybridRelayModel,
+  HybridRunStatus,
+} from '../shared/relayTypes';
+import {
+  buildHybridExtractionPrompt,
+  extractClaimsFromApiResponse,
+} from '../../api/_lib/hybridPrompt';
 
 export interface HybridConfig {
   enabled: boolean;
   proxyUrl?: string;
   apiKey?: string;
-  model?: 'gemini-4-hydrogen' | 'gemini-4-argon' | 'gemini-3.5-flash-lite';
+  model?: HybridRelayModel;
   timeoutMs?: number;
+}
+
+export interface HybridAnalysisOutcome {
+  result: AnalysisResult;
+  status: HybridRunStatus;
+  message?: string;
+}
+
+const KEYLESS_HYBRID_ENDPOINT = '/api/analyze-hybrid';
+const DIRECT_GEMINI_ENDPOINT = 'https://generativelanguage.googleapis.com/v1/interactions';
+const MAX_CACHE_ENTRIES = 20;
+const claimResponseCache = new Map<string, HybridCandidateClaim[]>();
+
+/** Clears the in-session hybrid claim cache (mainly used in automated tests). */
+export function clearHybridSessionCache(): void {
+  claimResponseCache.clear();
+}
+
+function getCachedClaims(cacheKey: string): HybridCandidateClaim[] | undefined {
+  return claimResponseCache.get(cacheKey);
+}
+
+function setCachedClaims(cacheKey: string, claims: HybridCandidateClaim[]): void {
+  if (claimResponseCache.size >= MAX_CACHE_ENTRIES) {
+    const oldest = claimResponseCache.keys().next().value;
+    if (oldest !== undefined) claimResponseCache.delete(oldest);
+  }
+  claimResponseCache.set(cacheKey, claims);
 }
 
 /**
@@ -124,116 +143,161 @@ export function verifyAndMergeHybridClaims(
   };
 }
 
-function buildHybridExtractionPrompt(redactedText: string, domain: DomainPackKey): string {
-  return [
-    'You are a strict requirements auditor. Extract ONLY explicit Confirmed requirements, Unclear/vague wording, or OutOfScope exclusions from the client text below.',
-    `Target domain rubric: ${domain}.`,
-    'CRITICAL RULES:',
-    '1. Never invent missing deliverables, dates, budgets, or owners.',
-    '2. Every claim MUST include `exact_verbatim_quote` copied character-for-character from the input.',
-    '3. Return a JSON object with shape: { "claims": [{ "status": "Confirmed"|"Unclear"|"OutOfScope", "category": "Deliverable"|"Feature"|"Constraint"|"Timeline"|"Responsibility"|"AudienceGoal"|"Exclusion", "title": string, "detail": string, "exact_verbatim_quote": string, "decisionKey": "scope_pages"|"functionality"|"audience_goal"|"content_ownership"|"design_direction"|"timeline_dates"|"budget_commercial"|"tech_hosting"|"maintenance_revisions", "suggestedQuestion"?: string, "priority"?: "P1"|"P2"|"P3" }] }.',
-    '',
-    'CLIENT TEXT:',
-    redactedText,
-  ].join('\n');
+function finalizeRestoredClaims(
+  baseResult: AnalysisResult,
+  claims: HybridCandidateClaim[],
+  redactions: ReturnType<typeof redactLocalPii>['redactions']
+): AnalysisResult {
+  const restored = claims.map((c) => ({
+    ...c,
+    title: restorePii(c.title, redactions),
+    detail: restorePii(c.detail, redactions),
+    exact_verbatim_quote: c.exact_verbatim_quote
+      ? restorePii(c.exact_verbatim_quote, redactions)
+      : null,
+  }));
+  return verifyAndMergeHybridClaims(baseResult, restored);
 }
 
 /**
- * Runs Tier-1 local analysis first for instant feedback, then optionally runs Tier-2/3
- * Gemini Interactions API / proxy extraction masked with local PII redaction and guarded by verifyAndMergeHybridClaims.
+ * Runs Tier-1 local analysis first, then optionally runs hosted/BYOK Gemini inference
+ * masked with local PII redaction ([EMAIL_n]/[PHONE_n]/[SECRET_n]) and guarded by verifyAndMergeHybridClaims.
  */
-export async function analyzeWithHybridCascade(
+export async function analyzeWithHybridCascadeDetailed(
   rawRequest: string,
   options: AnalyzeOptions = {},
-  config: HybridConfig = { enabled: false }
-): Promise<AnalysisResult> {
+  config: HybridConfig = { enabled: false },
+  runtime: { signal?: AbortSignal; fetchImpl?: typeof fetch } = {}
+): Promise<HybridAnalysisOutcome> {
   const baseResult = analyzeProjectRequest(rawRequest, options);
   if (!config.enabled || !baseResult.rawRequest.trim()) {
-    return baseResult;
+    return { result: baseResult, status: 'idle' };
   }
 
-  const endpoint =
-    config.proxyUrl?.trim() ||
-    (config.apiKey?.trim()
-      ? 'https://generativelanguage.googleapis.com/v1/interactions'
-      : '');
+  const proxyUrl = config.proxyUrl?.trim() ?? '';
+  const userApiKey = config.apiKey?.trim() ?? '';
+  const endpoint = proxyUrl
+    ? proxyUrl
+    : userApiKey
+      ? DIRECT_GEMINI_ENDPOINT
+      : KEYLESS_HYBRID_ENDPOINT;
 
-  if (!endpoint) {
-    return baseResult;
-  }
-
+  const model = config.model ?? 'gemini-4-hydrogen';
   const { redactedText, redactions } = redactLocalPii(baseResult.rawRequest);
-  const prompt = buildHybridExtractionPrompt(redactedText, baseResult.domain);
+  const cacheKey = `${endpoint}|${baseResult.domain}|${model}|${redactedText}`;
+
+  const cached = getCachedClaims(cacheKey);
+  if (cached) {
+    return {
+      result: finalizeRestoredClaims(baseResult, cached, redactions),
+      status: 'active',
+    };
+  }
+
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), config.timeoutMs ?? 6000);
+  const abortFromCaller = () => controller.abort();
+  if (runtime.signal) {
+    if (runtime.signal.aborted) {
+      return { result: baseResult, status: 'idle' };
+    }
+    runtime.signal.addEventListener('abort', abortFromCaller, { once: true });
+  }
+  const timer = setTimeout(() => controller.abort(), config.timeoutMs ?? 9000);
+  const fetchImpl = runtime.fetchImpl ?? fetch;
 
   try {
+    const isDirectGemini = endpoint === DIRECT_GEMINI_ENDPOINT && Boolean(userApiKey);
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-    if (config.apiKey?.trim()) {
-      headers['x-goog-api-key'] = config.apiKey.trim();
+    if (isDirectGemini) {
+      headers['x-goog-api-key'] = userApiKey;
     }
 
-    const body = config.proxyUrl?.trim()
+    const body = isDirectGemini
       ? JSON.stringify({
-          text: redactedText,
-          domain: baseResult.domain,
-          model: config.model ?? 'gemini-4-hydrogen',
-        })
-      : JSON.stringify({
-          model: config.model ?? 'gemini-4-hydrogen',
-          input: prompt,
+          model,
+          input: buildHybridExtractionPrompt(redactedText, baseResult.domain),
           store: false,
           response_mime_type: 'application/json',
+        })
+      : JSON.stringify({
+          text: redactedText,
+          domain: baseResult.domain,
+          model,
         });
 
-    const resp = await fetch(endpoint, {
+    const resp = await fetchImpl(endpoint, {
       method: 'POST',
       headers,
       body,
       signal: controller.signal,
     });
 
+    if (resp.status === 429) {
+      return {
+        result: baseResult,
+        status: 'rate_limited',
+        message: 'AI rate limit reached — deterministic audit stays active.',
+      };
+    }
+
+    if (resp.status === 503) {
+      let msg = 'Hosted AI unavailable cleanly using deterministic engine.';
+      try {
+        const errData = (await resp.json()) as { error?: string };
+        if (errData.error) msg = errData.error;
+      } catch {
+        // Use fallback copy
+      }
+      return {
+        result: baseResult,
+        status: 'unconfigured',
+        message: msg,
+      };
+    }
+
     if (!resp.ok) {
-      return baseResult;
+      return {
+        result: baseResult,
+        status: 'error',
+        message: `AI request returned HTTP ${resp.status} — deterministic audit stays active.`,
+      };
     }
 
     const data = await resp.json();
-    let rawJsonText = '';
-    if (typeof data.output_text === 'string') {
-      rawJsonText = data.output_text;
-    } else if (Array.isArray(data.claims)) {
-      rawJsonText = JSON.stringify({ claims: data.claims });
-    } else if (Array.isArray(data.steps)) {
-      for (const step of data.steps) {
-        if (step?.type === 'model_output' && Array.isArray(step.content)) {
-          const textPart = step.content.find((c: { type?: string; text?: string }) => c.type === 'text');
-          if (textPart?.text) rawJsonText = textPart.text;
-        }
-      }
+    const claims = extractClaimsFromApiResponse(data);
+    setCachedClaims(cacheKey, claims);
+
+    return {
+      result: finalizeRestoredClaims(baseResult, claims, redactions),
+      status: 'active',
+    };
+  } catch (err) {
+    if (runtime.signal?.aborted) {
+      return { result: baseResult, status: 'idle' };
     }
-
-    if (!rawJsonText) return baseResult;
-
-    const cleanedJson = rawJsonText
-      .replace(/^```json\s*/i, '')
-      .replace(/```$/i, '')
-      .trim();
-    const parsed = JSON.parse(cleanedJson) as { claims?: HybridCandidateClaim[] };
-    if (!Array.isArray(parsed.claims)) return baseResult;
-
-    const restoredClaims = parsed.claims.map((c) => ({
-      ...c,
-      title: restorePii(c.title, redactions),
-      detail: restorePii(c.detail, redactions),
-      exact_verbatim_quote: c.exact_verbatim_quote
-        ? restorePii(c.exact_verbatim_quote, redactions)
-        : null,
-    }));
-
-    return verifyAndMergeHybridClaims(baseResult, restoredClaims);
-  } catch {
-    return baseResult;
+    const isTimeout = err instanceof Error && /abort/i.test(err.name);
+    return {
+      result: baseResult,
+      status: 'error',
+      message: isTimeout
+        ? 'AI check timed out — deterministic audit stays active.'
+        : 'AI relay unreachable — deterministic audit stays active.',
+    };
   } finally {
     clearTimeout(timer);
+    if (runtime.signal) {
+      runtime.signal.removeEventListener('abort', abortFromCaller);
+    }
   }
+}
+
+/** Backwards-compatible wrapper returning only the merged AnalysisResult. */
+export async function analyzeWithHybridCascade(
+  rawRequest: string,
+  options: AnalyzeOptions = {},
+  config: HybridConfig = { enabled: false },
+  runtime: { signal?: AbortSignal; fetchImpl?: typeof fetch } = {}
+): Promise<AnalysisResult> {
+  const outcome = await analyzeWithHybridCascadeDetailed(rawRequest, options, config, runtime);
+  return outcome.result;
 }

@@ -27,6 +27,7 @@ import type {
 } from '../engine/types';
 import { getContextualDecisionOptions } from '../engine/briefBuilder';
 import { DOMAIN_PACKS } from '../engine/lexicon';
+import type { HybridRunStatus } from '../shared/relayTypes';
 
 const CATEGORY_LABELS: Record<FindingCategory, string> = {
   Deliverable: 'Deliverable',
@@ -46,6 +47,8 @@ interface AuditPanelProps {
   ambiguitySpread: AmbiguitySpread;
   domain: DomainPackKey;
   engineMode: 'deterministic' | 'hybrid_verified';
+  hybridStatus?: HybridRunStatus;
+  hybridStatusNote?: string | null;
   rejectedAiClaimsCount: number;
   highlightedFindingIds: string[];
   builderResolutions: Partial<Record<DecisionDimensionKey, BuilderDecisionResolution>>;
@@ -76,6 +79,8 @@ export const AuditPanel: React.FC<AuditPanelProps> = ({
   ambiguitySpread,
   domain,
   engineMode,
+  hybridStatus = 'idle',
+  hybridStatusNote = null,
   rejectedAiClaimsCount,
   highlightedFindingIds,
   builderResolutions,
@@ -335,6 +340,11 @@ export const AuditPanel: React.FC<AuditPanelProps> = ({
             {rejectedAiClaimsCount > 0 && (
               <p style={{ margin: '0.3rem 0 0', fontSize: '0.73rem', color: 'var(--amber-text)', fontWeight: 600 }}>
                 Blocked {rejectedAiClaimsCount} unquoted AI guess(es).
+              </p>
+            )}
+            {hybridStatus !== 'idle' && hybridStatus !== 'active' && hybridStatusNote && (
+              <p style={{ margin: '0.28rem 0 0', fontSize: '0.73rem', color: hybridStatus === 'analyzing' ? 'var(--cobalt)' : 'var(--ink-secondary)', fontWeight: 600 }}>
+                {hybridStatusNote}
               </p>
             )}
           </div>

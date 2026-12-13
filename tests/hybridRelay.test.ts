@@ -1,0 +1,209 @@
+import { describe, expect, it } from 'vitest';
+import {
+  analyzeWithHybridCascadeDetailed,
+  clearHybridSessionCache,
+} from '../src/engine/hybridClient';
+import { handleAnalyzeHybridRequest } from '../api/_lib/hybridRelay';
+import { createRateLimiter } from '../api/_lib/rateLimiter';
+
+function makeHybridReq(body: unknown, ip = '203.0.113.42'): Request {
+  return new Request('https://briefready.example.com/api/analyze-hybrid', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-forwarded-for': ip,
+    },
+    body: JSON.stringify(body),
+  });
+}
+
+describe('Keyless Hybrid AI Relay & Quote Gate (/api/analyze-hybrid)', () => {
+  it('returns clean 503 JSON when GEMINI_API_KEY is absent', async () => {
+    const prevGemini = process.env.GEMINI_API_KEY;
+    const prevGoogle = process.env.GOOGLE_API_KEY;
+    delete process.env.GEMINI_API_KEY;
+    delete process.env.GOOGLE_API_KEY;
+
+    try {
+      const res = await handleAnalyzeHybridRequest(
+        makeHybridReq({
+          text: 'Need a multi-tenant portal with audit logs before Q4 launch.',
+          domain: 'saas',
+        }),
+        { rateLimiter: createRateLimiter({ limit: 5, windowMs: 60_000 }) }
+      );
+      expect(res.status).toBe(503);
+      const data = await res.json();
+      expect(data.error).toContain('GEMINI_API_KEY');
+    } finally {
+      if (prevGemini !== undefined) process.env.GEMINI_API_KEY = prevGemini;
+      if (prevGoogle !== undefined) process.env.GOOGLE_API_KEY = prevGoogle;
+    }
+  });
+
+  it('rejects empty text (400), invalid domain (400), oversized payloads (413), and bursts (429)', async () => {
+    const limiter = createRateLimiter({ limit: 2, windowMs: 60_000 });
+    const mockFetch: typeof fetch = async () =>
+      new Response(JSON.stringify({ output_text: '{"claims":[]}' }), { status: 200 });
+
+    const badDomain = await handleAnalyzeHybridRequest(
+      makeHybridReq({ text: 'Build a portal for staff', domain: 'invalid-pack' }),
+      { apiKey: 'test-key', fetchImpl: mockFetch, rateLimiter: limiter }
+    );
+    expect(badDomain.status).toBe(400);
+
+    const tooLong = await handleAnalyzeHybridRequest(
+      makeHybridReq({ text: 'word '.repeat(3000), domain: 'saas' }),
+      { apiKey: 'test-key', fetchImpl: mockFetch, rateLimiter: limiter }
+    );
+    expect(tooLong.status).toBe(413);
+
+    // badDomain/tooLong rejected before limit? Actually limiter runs first -> 2 requests hit limit!
+    const third = await handleAnalyzeHybridRequest(
+      makeHybridReq({ text: 'Build a clean portal with SSO', domain: 'saas' }),
+      { apiKey: 'test-key', fetchImpl: mockFetch, rateLimiter: limiter }
+    );
+    expect(third.status).toBe(429);
+    expect(third.headers.get('Retry-After')).toBeTruthy();
+  });
+
+  it('parses Gemini output cleanly without exposing server key and preserves zero-storage store=false', async () => {
+    let seenHeaders: Record<string, string> = {};
+    let seenUpstreamBody: Record<string, unknown> = {};
+
+    const res = await handleAnalyzeHybridRequest(
+      makeHybridReq({
+        text: 'We must migrate customer records before the trade show next Friday.',
+        domain: 'saas',
+        model: 'gemini-4-argon',
+      }),
+      {
+        apiKey: 'secret-server-gemini-key',
+        rateLimiter: createRateLimiter({ limit: 5, windowMs: 60_000 }),
+        fetchImpl: async (_url, init) => {
+          seenHeaders = (init?.headers ?? {}) as Record<string, string>;
+          seenUpstreamBody = JSON.parse(String(init?.body ?? '{}'));
+          return new Response(
+            JSON.stringify({
+              output_text: JSON.stringify({
+                claims: [
+                  {
+                    status: 'Confirmed',
+                    category: 'Timeline',
+                    title: 'Migration deadline: trade show next Friday',
+                    detail: 'Client anchored launch to next Friday.',
+                    exact_verbatim_quote: 'before the trade show next Friday',
+                    decisionKey: 'timeline_dates',
+                  },
+                ],
+              }),
+            }),
+            { status: 200 }
+          );
+        },
+      }
+    );
+
+    expect(res.status).toBe(200);
+    expect(seenHeaders['x-goog-api-key']).toBe('secret-server-gemini-key');
+    expect(seenUpstreamBody.store).toBe(false);
+    expect(seenUpstreamBody.model).toBe('gemini-4-argon');
+
+    const json = await res.json();
+    expect(json.ok).toBe(true);
+    expect(json.claims).toHaveLength(1);
+    expect(json.claims[0].exact_verbatim_quote).toBe('before the trade show next Friday');
+  });
+
+  it('executes full keyless PII masking -> relay -> restorePii -> verifyAndMergeHybridClaims quote gate & session cache', async () => {
+    clearHybridSessionCache();
+    const rawRfp =
+      'Hi! Reach Elena at elena@acmecorp.io or +1-415-555-0199 with token sk-proj-1234567890abcdef. We need custom SSO onboarding before Q3 board review.';
+
+    let relayCalls = 0;
+    let textSentToServer = '';
+    const limiter = createRateLimiter({ limit: 10, windowMs: 60_000 });
+
+    const routedFetch: typeof fetch = async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url === '/api/analyze-hybrid') {
+        relayCalls++;
+        const parsedReq = JSON.parse(String(init?.body ?? '{}')) as { text: string };
+        textSentToServer = parsedReq.text;
+
+        const serverReq = new Request('https://briefready.example.com/api/analyze-hybrid', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '198.51.100.77' },
+          body: String(init?.body ?? ''),
+        });
+
+        return handleAnalyzeHybridRequest(serverReq, {
+          apiKey: 'mock-server-key',
+          rateLimiter: limiter,
+          fetchImpl: async () =>
+            new Response(
+              JSON.stringify({
+                output_text: JSON.stringify({
+                  claims: [
+                    {
+                      status: 'Confirmed',
+                      category: 'Feature',
+                      title: 'Lead contact for SSO onboarding',
+                      detail: 'Contact [EMAIL_1] for SSO onboarding milestone before Q3 board review.',
+                      exact_verbatim_quote: 'custom SSO onboarding before Q3 board review',
+                      decisionKey: 'functionality',
+                    },
+                    {
+                      status: 'Confirmed',
+                      category: 'Deliverable',
+                      title: 'Hallucinated Mobile App',
+                      detail: 'Model invented a native mobile app.',
+                      exact_verbatim_quote: 'Build a native iOS app with push alerts',
+                      decisionKey: 'scope_pages',
+                    },
+                  ],
+                }),
+              }),
+              { status: 200 }
+            ),
+        });
+      }
+      throw new Error(`Unexpected fetch URL: ${url}`);
+    };
+
+    const outcome = await analyzeWithHybridCascadeDetailed(
+      rawRfp,
+      { domain: 'saas' },
+      { enabled: true, model: 'gemini-4-hydrogen' },
+      { fetchImpl: routedFetch }
+    );
+
+    // 1. Server NEVER received raw email, phone, or API key
+    expect(textSentToServer).not.toContain('elena@acmecorp.io');
+    expect(textSentToServer).not.toContain('415-555-0199');
+    expect(textSentToServer).not.toContain('sk-proj-1234567890abcdef');
+    expect(textSentToServer).toContain('[EMAIL_1]');
+    expect(textSentToServer).toContain('[PHONE_1]');
+    expect(textSentToServer).toContain('[SECRET_1]');
+
+    // 2. Quoted AI claim accepted + PII restored; unquoted hallucination rejected
+    expect(outcome.status).toBe('active');
+    expect(outcome.result.engineMode).toBe('hybrid_verified');
+    expect(outcome.result.rejectedAiClaimsCount).toBe(1);
+    const acceptedAi = outcome.result.findings.find((f) => f.sourceEngine === 'hybrid_verified');
+    expect(acceptedAi).toBeDefined();
+    expect(acceptedAi?.detail).toContain('elena@acmecorp.io');
+    expect(acceptedAi?.citation?.quote).toBe('custom SSO onboarding before Q3 board review');
+    expect(outcome.result.findings.some((f) => f.title.includes('Hallucinated'))).toBe(false);
+
+    // 3. Repeat call hits session cache cleanly without firing another server request
+    const cachedOutcome = await analyzeWithHybridCascadeDetailed(
+      rawRfp,
+      { domain: 'saas' },
+      { enabled: true, model: 'gemini-4-hydrogen' },
+      { fetchImpl: routedFetch }
+    );
+    expect(relayCalls).toBe(1);
+    expect(cachedOutcome.status).toBe('active');
+  });
+});

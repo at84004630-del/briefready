@@ -147,8 +147,13 @@ export function App() {
               <Settings2 size={14} /> Settings
             </button>
             {ws.webhookUrl.trim() && hasRequest && (
-              <button type="button" className="btn btn-sm" onClick={ws.handleSendWebhook}>
-                <Webhook size={13} /> Push
+              <button
+                type="button"
+                className="btn btn-sm"
+                disabled={ws.webhookBusy}
+                onClick={() => void ws.handleSendWebhook()}
+              >
+                <Webhook size={13} /> {ws.webhookBusy ? 'Sending...' : 'Push'}
               </button>
             )}
             {hasRequest && ws.activeShareCard?.status === 'pending' && (
@@ -431,6 +436,8 @@ export function App() {
                       ambiguitySpread={ws.analysis.ambiguitySpread}
                       domain={ws.analysis.domain}
                       engineMode={ws.analysis.engineMode}
+                      hybridStatus={ws.hybridStatus}
+                      hybridStatusNote={ws.hybridStatusNote}
                       rejectedAiClaimsCount={ws.analysis.rejectedAiClaimsCount}
                       highlightedFindingIds={ws.highlightedFindingIds}
                       builderResolutions={ws.builderResolutions}
@@ -570,14 +577,21 @@ export function App() {
         initialTab={ws.importModalTab}
         hybridConfig={ws.hybridConfig}
         webhookUrl={ws.webhookUrl}
+        webhookAuthToken={ws.webhookAuthToken}
+        linearTeamId={ws.linearTeamId}
+        webhookBusy={ws.webhookBusy}
+        webhookFeedback={ws.webhookFeedback}
         onClose={() => ws.setImportModalOpen(false)}
         onImportText={(cleaned, raw, ch, sender, subject) =>
           ws.handleImportInbound(cleaned, raw, ch, sender, subject, CHANNEL_LABELS[ch])
         }
-        onSaveIntegrations={(cfg, wh) => {
+        onSaveIntegrations={(cfg, wh, authToken, teamId) => {
           ws.setHybridConfig(cfg);
           ws.setWebhookUrl(wh);
+          ws.setWebhookAuthToken(authToken ?? '');
+          ws.setLinearTeamId(teamId ?? '');
         }}
+        onTestWebhook={ws.handleTestWebhook}
       />
 
       <DecisionCardView
