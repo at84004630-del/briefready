@@ -285,11 +285,14 @@ export function redactLocalPii(text: string): {
   let phoneIdx = 1;
   let secretIdx = 1;
 
-  let out = text.replace(/\b(?:sk-|AIza|ghp_|xoxb-)[A-Za-z0-9_-]{12,}\b/g, (match) => {
-    const token = `[SECRET_${secretIdx++}]`;
-    redactions.push({ token, type: 'secret', original: match });
-    return token;
-  });
+  let out = text.replace(
+    /\b(?:sk-|AIza|ghp_|xoxb-|gsk_)[A-Za-z0-9_-]{12,}\b|\bAQ\.[A-Za-z0-9_-]{20,}\b/g,
+    (match) => {
+      const token = `[SECRET_${secretIdx++}]`;
+      redactions.push({ token, type: 'secret', original: match });
+      return token;
+    }
+  );
 
   out = out.replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, (match) => {
     const token = `[EMAIL_${emailIdx++}]`;

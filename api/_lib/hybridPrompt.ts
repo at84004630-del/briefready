@@ -17,6 +17,11 @@ export const VALID_HYBRID_MODELS = new Set<HybridRelayModel>([
   'balanced',
   'complex',
   'fast',
+  'groq',
+  'groq-120b',
+  'gemini-2.5-flash',
+  'gemini-2.5-pro',
+  'gemini-3.5-flash',
   'openai/gpt-oss-20b',
   'openai/gpt-oss-120b',
   'qwen/qwen3.8-27b',
@@ -31,6 +36,7 @@ export const VALID_HYBRID_MODELS = new Set<HybridRelayModel>([
 export function resolveGroqModel(requestedModel?: string): string {
   if (
     requestedModel === 'complex' ||
+    requestedModel === 'groq-120b' ||
     requestedModel === 'gemini-4-argon' ||
     requestedModel === 'openai/gpt-oss-120b'
   ) {
@@ -40,6 +46,41 @@ export function resolveGroqModel(requestedModel?: string): string {
     return 'qwen/qwen3.8-27b';
   }
   return 'openai/gpt-oss-20b';
+}
+
+/** Maps friendly UI presets or explicit model IDs to active Gemini v1beta generateContent models. */
+export function resolveGeminiModel(requestedModel?: string): string {
+  if (
+    requestedModel === 'complex' ||
+    requestedModel === 'gemini-2.5-pro' ||
+    requestedModel === 'gemini-4-argon'
+  ) {
+    return 'gemini-2.5-pro';
+  }
+  if (requestedModel === 'fast' || requestedModel === 'gemini-3.5-flash-lite') {
+    return 'gemini-3.5-flash-lite';
+  }
+  if (requestedModel === 'gemini-3.5-flash') {
+    return 'gemini-3.5-flash';
+  }
+  return 'gemini-2.5-flash';
+}
+
+/** Returns true if the preset explicitly prefers Groq ahead of Gemini. */
+export function isGroqPreferredModel(requestedModel?: string): boolean {
+  return Boolean(
+    requestedModel &&
+      (requestedModel === 'groq' ||
+        requestedModel === 'groq-120b' ||
+        requestedModel.startsWith('openai/') ||
+        requestedModel.startsWith('qwen/') ||
+        requestedModel.startsWith('llama-'))
+  );
+}
+
+/** Builds the live Gemini REST v1beta generateContent URL for a given model. */
+export function buildGeminiGenerateEndpoint(model: string): string {
+  return `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
 }
 
 export const VALID_DOMAINS = new Set<DomainPackKey>([

@@ -36,7 +36,7 @@ describe('Keyless Hybrid AI Relay & Quote Gate (/api/analyze-hybrid)', () => {
       );
       expect(res.status).toBe(503);
       const data = await res.json();
-      expect(data.error).toContain('GROQ_API_KEY');
+      expect(data.error).toContain('GEMINI_API_KEY');
     } finally {
       if (prevGroq !== undefined) process.env.GROQ_API_KEY = prevGroq;
       if (prevGemini !== undefined) process.env.GEMINI_API_KEY = prevGemini;
@@ -70,7 +70,8 @@ describe('Keyless Hybrid AI Relay & Quote Gate (/api/analyze-hybrid)', () => {
     expect(third.headers.get('Retry-After')).toBeTruthy();
   });
 
-  it('parses Gemini output cleanly without exposing server key and preserves zero-storage store=false', async () => {
+  it('calls Gemini v1beta generateContent cleanly without exposing server key', async () => {
+    let seenUrl = '';
     let seenHeaders: Record<string, string> = {};
     let seenUpstreamBody: Record<string, unknown> = {};
 
@@ -78,28 +79,39 @@ describe('Keyless Hybrid AI Relay & Quote Gate (/api/analyze-hybrid)', () => {
       makeHybridReq({
         text: 'We must migrate customer records before the trade show next Friday.',
         domain: 'saas',
-        model: 'gemini-4-argon',
+        model: 'complex',
       }),
       {
         apiKey: 'secret-server-gemini-key',
         rateLimiter: createRateLimiter({ limit: 5, windowMs: 60_000 }),
-        fetchImpl: async (_url, init) => {
+        fetchImpl: async (url, init) => {
+          seenUrl = String(url);
           seenHeaders = (init?.headers ?? {}) as Record<string, string>;
           seenUpstreamBody = JSON.parse(String(init?.body ?? '{}'));
           return new Response(
             JSON.stringify({
-              output_text: JSON.stringify({
-                claims: [
-                  {
-                    status: 'Confirmed',
-                    category: 'Timeline',
-                    title: 'Migration deadline: trade show next Friday',
-                    detail: 'Client anchored launch to next Friday.',
-                    exact_verbatim_quote: 'before the trade show next Friday',
-                    decisionKey: 'timeline_dates',
+              candidates: [
+                {
+                  content: {
+                    parts: [
+                      {
+                        text: JSON.stringify({
+                          claims: [
+                            {
+                              status: 'Confirmed',
+                              category: 'Timeline',
+                              title: 'Migration deadline: trade show next Friday',
+                              detail: 'Client anchored launch to next Friday.',
+                              exact_verbatim_quote: 'before the trade show next Friday',
+                              decisionKey: 'timeline_dates',
+                            },
+                          ],
+                        }),
+                      },
+                    ],
                   },
-                ],
-              }),
+                },
+              ],
             }),
             { status: 200 }
           );
@@ -108,14 +120,69 @@ describe('Keyless Hybrid AI Relay & Quote Gate (/api/analyze-hybrid)', () => {
     );
 
     expect(res.status).toBe(200);
+    expect(seenUrl).toBe('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-pro:generateContent');
     expect(seenHeaders['x-goog-api-key']).toBe('secret-server-gemini-key');
-    expect(seenUpstreamBody.store).toBe(false);
-    expect(seenUpstreamBody.model).toBe('gemini-4-argon');
+    expect((seenUpstreamBody.generationConfig as Record<string, unknown>).responseMimeType).toBe('application/json');
 
     const json = await res.json();
     expect(json.ok).toBe(true);
+    expect(json.modelUsed).toBe('gemini-2.5-pro');
     expect(json.claims).toHaveLength(1);
     expect(json.claims[0].exact_verbatim_quote).toBe('before the trade show next Friday');
+  });
+
+  it('automatically fails over from Gemini to Groq when primary provider fails and both keys exist', async () => {
+    const calledUrls: string[] = [];
+    const res = await handleAnalyzeHybridRequest(
+      makeHybridReq({
+        text: 'Need a multi-page clinic site with Calendly booking by May 1.',
+        domain: 'website',
+        model: 'balanced',
+      }),
+      {
+        apiKey: 'gemini-test-key',
+        groqApiKey: 'gsk_failover_key',
+        rateLimiter: createRateLimiter({ limit: 5, windowMs: 60_000 }),
+        fetchImpl: async (url) => {
+          const u = String(url);
+          calledUrls.push(u);
+          if (u.includes('generativelanguage.googleapis.com')) {
+            return new Response('rate limit', { status: 429 });
+          }
+          return new Response(
+            JSON.stringify({
+              choices: [
+                {
+                  message: {
+                    content: JSON.stringify({
+                      claims: [
+                        {
+                          status: 'Confirmed',
+                          category: 'Feature',
+                          title: 'Calendly appointment integration',
+                          detail: 'Clinic site requires Calendly booking.',
+                          exact_verbatim_quote: 'Calendly booking',
+                          decisionKey: 'functionality',
+                        },
+                      ],
+                    }),
+                  },
+                },
+              ],
+            }),
+            { status: 200 }
+          );
+        },
+      }
+    );
+
+    expect(res.status).toBe(200);
+    expect(calledUrls).toHaveLength(2);
+    expect(calledUrls[0]).toContain('gemini-2.5-flash:generateContent');
+    expect(calledUrls[1]).toBe('https://api.groq.com/openai/v1/chat/completions');
+    const json = await res.json();
+    expect(json.modelUsed).toBe('openai/gpt-oss-20b');
+    expect(json.claims[0].exact_verbatim_quote).toBe('Calendly booking');
   });
 
   it('executes full keyless PII masking -> relay -> restorePii -> verifyAndMergeHybridClaims quote gate & session cache', async () => {

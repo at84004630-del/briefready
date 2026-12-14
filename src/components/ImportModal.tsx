@@ -378,9 +378,11 @@ export const ImportModal: React.FC<ImportModalProps> = ({
                     className="field-input"
                     style={{ width: '100%' }}
                   >
-                    <option value="balanced">Balanced (GPT-OSS 20B — Default)</option>
-                    <option value="complex">Deep Reasoning (GPT-OSS 120B)</option>
-                    <option value="fast">Fast (GPT-OSS 20B)</option>
+                    <option value="balanced">Balanced — Gemini 2.5 Flash (Groq failover)</option>
+                    <option value="complex">Complex RFPs — Gemini 2.5 Pro (GPT-OSS 120B)</option>
+                    <option value="fast">Ultra-Fast — Gemini 3.5 Flash Lite</option>
+                    <option value="groq">Groq Speed — GPT-OSS 20B (Gemini failover)</option>
+                    <option value="groq-120b">Groq Reasoning — GPT-OSS 120B</option>
                   </select>
                 </div>
 

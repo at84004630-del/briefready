@@ -18,8 +18,10 @@ import type {
   HybridRunStatus,
 } from '../shared/relayTypes';
 import {
+  buildGeminiGenerateEndpoint,
   buildHybridExtractionPrompt,
   extractClaimsFromApiResponse,
+  resolveGeminiModel,
   resolveGroqModel,
 } from '../../api/_lib/hybridPrompt';
 
@@ -38,7 +40,6 @@ export interface HybridAnalysisOutcome {
 }
 
 const KEYLESS_HYBRID_ENDPOINT = '/api/analyze-hybrid';
-const DIRECT_GEMINI_ENDPOINT = 'https://generativelanguage.googleapis.com/v1/interactions';
 const DIRECT_GROQ_ENDPOINT = 'https://api.groq.com/openai/v1/chat/completions';
 const MAX_CACHE_ENTRIES = 20;
 const claimResponseCache = new Map<string, HybridCandidateClaim[]>();
@@ -179,15 +180,16 @@ export async function analyzeWithHybridCascadeDetailed(
   const proxyUrl = config.proxyUrl?.trim() ?? '';
   const userApiKey = config.apiKey?.trim() ?? '';
   const isUserGroqKey = userApiKey.startsWith('gsk_');
+  const model = config.model ?? 'balanced';
+  const directGeminiUrl = buildGeminiGenerateEndpoint(resolveGeminiModel(model));
   const endpoint = proxyUrl
     ? proxyUrl
     : userApiKey
       ? isUserGroqKey
         ? DIRECT_GROQ_ENDPOINT
-        : DIRECT_GEMINI_ENDPOINT
+        : directGeminiUrl
       : KEYLESS_HYBRID_ENDPOINT;
 
-  const model = config.model ?? 'balanced';
   const { redactedText, redactions } = redactLocalPii(baseResult.rawRequest);
   const cacheKey = `${endpoint}|${baseResult.domain}|${model}|${redactedText}`;
 
@@ -211,7 +213,7 @@ export async function analyzeWithHybridCascadeDetailed(
   const fetchImpl = runtime.fetchImpl ?? fetch;
 
   try {
-    const isDirectGemini = endpoint === DIRECT_GEMINI_ENDPOINT && Boolean(userApiKey);
+    const isDirectGemini = endpoint === directGeminiUrl && Boolean(userApiKey);
     const isDirectGroq = endpoint === DIRECT_GROQ_ENDPOINT && Boolean(userApiKey);
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
     if (isDirectGemini) {
@@ -222,10 +224,17 @@ export async function analyzeWithHybridCascadeDetailed(
 
     const body = isDirectGemini
       ? JSON.stringify({
-          model,
-          input: buildHybridExtractionPrompt(redactedText, baseResult.domain),
-          store: false,
-          response_mime_type: 'application/json',
+          contents: [
+            {
+              role: 'user',
+              parts: [{ text: buildHybridExtractionPrompt(redactedText, baseResult.domain) }],
+            },
+          ],
+          generationConfig: {
+            responseMimeType: 'application/json',
+            temperature: 0.1,
+            maxOutputTokens: 1800,
+          },
         })
       : isDirectGroq
         ? JSON.stringify({

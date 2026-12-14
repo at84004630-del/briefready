@@ -81,13 +81,18 @@ VerveHealth | +91-9876543210`;
   });
 
   it('redacts emails, phones, and API secrets locally and restores them losslessly', () => {
-    const text = 'Contact founder@acme.io or +1-415-555-0199; key AIzaSyD1234567890123456';
+    const text =
+      'Contact founder@acme.io or +1-415-555-0199; keys AIzaSyD1234567890123456 gsk_mock1234567890abcdef AQ.Ab8RMock1234567890abcdefghij';
     const { redactedText, redactions } = redactLocalPii(text);
 
     expect(redactedText).toContain('[EMAIL_1]');
     expect(redactedText).toContain('[PHONE_1]');
     expect(redactedText).toContain('[SECRET_1]');
+    expect(redactedText).toContain('[SECRET_2]');
+    expect(redactedText).toContain('[SECRET_3]');
     expect(redactedText).not.toContain('founder@acme.io');
+    expect(redactedText).not.toContain('gsk_mock1234567890abcdef');
+    expect(redactedText).not.toContain('AQ.Ab8RMock1234567890abcdefghij');
     expect(restorePii(redactedText, redactions)).toBe(text);
   });
 
