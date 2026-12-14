@@ -444,12 +444,13 @@ export async function renderBriefDocumentToPdfBytes(
   brief: DraftBrief,
   rawRequest: string,
   baseline: BaselineSnapshot | null = null,
-  openQuestions: ClientQuestion[] = []
+  openQuestions: ClientQuestion[] = [],
+  rubricLabel?: string
 ): Promise<Uint8Array<ArrayBuffer>> {
   if (typeof document !== 'undefined' && document.fonts?.ready) {
     await document.fonts.ready;
   }
-  const data = buildNormalizedBriefExport(brief, rawRequest, baseline, openQuestions);
+  const data = buildNormalizedBriefExport(brief, rawRequest, baseline, openQuestions, { rubricLabel });
   const W = 1240;
   const H = 1754;
   const marginX = 92;
@@ -502,7 +503,11 @@ export async function renderBriefDocumentToPdfBytes(
   // Document Eyebrow, Title & Status Pill
   pageState.ctx.fillStyle = '#034f46';
   pageState.ctx.font = '700 19px Figtree, Arial, sans-serif';
-  pageState.ctx.fillText('BRIEFREADY · PROJECT SCOPE DOCUMENT', marginX, y);
+  pageState.ctx.fillText(
+    `BRIEFREADY · PROJECT SCOPE DOCUMENT${data.rubricLabel ? ` · ${data.rubricLabel.toUpperCase()}` : ''}`,
+    marginX,
+    y
+  );
   y += 48;
 
   pageState.ctx.fillStyle = '#191918';

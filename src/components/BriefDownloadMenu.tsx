@@ -5,6 +5,7 @@ import {
   FileCode,
   FileSpreadsheet,
   FileText,
+  FolderArchive,
   Presentation,
   Printer,
 } from 'lucide-react';
@@ -60,7 +61,7 @@ const SOURCE_OPTIONS: Array<{
   format: BriefDownloadFormat;
   label: string;
   hint: string;
-  icon: 'txt' | 'md';
+  icon: 'txt' | 'md' | 'snapshot';
 }> = [
   {
     format: 'txt',
@@ -74,6 +75,12 @@ const SOURCE_OPTIONS: Array<{
     hint: 'For Notion, GitHub, or Obsidian',
     icon: 'md',
   },
+  {
+    format: 'snapshot',
+    label: 'Project Snapshot (.briefready.json)',
+    hint: 'Move draft, custom rubric & v1 lock across devices',
+    icon: 'snapshot',
+  },
 ];
 
 export const BriefDownloadMenu: React.FC<BriefDownloadMenuProps> = ({
@@ -82,7 +89,7 @@ export const BriefDownloadMenu: React.FC<BriefDownloadMenuProps> = ({
 }) => {
   const { open, setOpen, alignRight, openUpward, wrapRef, triggerRef, toggle } = usePopoverMenu();
 
-  const renderIcon = (kind: 'pdf' | 'slides' | 'doc' | 'print' | 'txt' | 'md') => {
+  const renderIcon = (kind: 'pdf' | 'slides' | 'doc' | 'print' | 'txt' | 'md' | 'snapshot') => {
     switch (kind) {
       case 'pdf':
         return <Download size={13} />;
@@ -96,6 +103,8 @@ export const BriefDownloadMenu: React.FC<BriefDownloadMenuProps> = ({
         return <FileText size={13} />;
       case 'md':
         return <FileCode size={13} />;
+      case 'snapshot':
+        return <FolderArchive size={13} />;
     }
   };
 

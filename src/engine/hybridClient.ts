@@ -11,6 +11,7 @@ import {
   evaluateDecisions,
 } from './briefBuilder';
 import { normalizeQuoteMatch, redactLocalPii, restorePii } from './sanitizer';
+import { applyCustomSpreadOverrides } from './customDomains';
 import { assessAmbiguitySpread, detectContradictions } from './riskAndDiff';
 import type {
   HybridCandidateClaim,
@@ -122,14 +123,21 @@ export function verifyAndMergeHybridClaims(
 
   const deterministicNonMissing = baseResult.findings.filter((f) => f.status !== 'Missing');
   const mergedNonMissing = [...deterministicNonMissing, ...accepted];
-  const { decisions, missingFindings } = evaluateDecisions(mergedNonMissing, baseResult.domain);
+  const { decisions, missingFindings } = evaluateDecisions(
+    mergedNonMissing,
+    baseResult.domain,
+    baseResult.customPack?.domainOverrides
+  );
   const allFindings = [...mergedNonMissing, ...missingFindings];
 
   const brief = buildDraftBrief(raw, allFindings, decisions);
   const checklist = buildChecklist(allFindings, decisions);
   const questions = buildClientQuestions(allFindings, decisions);
   const contradictions = detectContradictions(allFindings, raw);
-  const ambiguitySpread = assessAmbiguitySpread(decisions, allFindings, baseResult.domain);
+  const ambiguitySpread = applyCustomSpreadOverrides(
+    assessAmbiguitySpread(decisions, allFindings, baseResult.domain),
+    baseResult.customPack
+  );
 
   return {
     ...baseResult,

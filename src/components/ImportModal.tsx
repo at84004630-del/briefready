@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import type { SourceChannel } from '../engine/types';
 import { parseInboundPayload, readTextUpload, redactLocalPii } from '../engine/sanitizer';
+import { isWorkspaceSnapshotJson } from '../engine/snapshot';
 import type { HybridConfig } from '../engine/hybridClient';
 import { useModalDialog } from '../hooks/useModalDialog';
 
@@ -38,6 +39,9 @@ interface ImportModalProps {
     sender?: string,
     subject?: string
   ) => void;
+  onImportSnapshot?: (
+    jsonText: string
+  ) => { ok: true; shareSecretStripped: boolean } | { ok: false; error: string };
   onSaveIntegrations: (
     hybrid: HybridConfig,
     webhookUrl: string,
@@ -84,6 +88,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
   webhookFeedback = null,
   onClose,
   onImportText,
+  onImportSnapshot,
   onSaveIntegrations,
   onTestWebhook,
 }) => {
@@ -137,6 +142,17 @@ export const ImportModal: React.FC<ImportModalProps> = ({
         return;
       }
 
+      if (isWorkspaceSnapshotJson(result.text) && onImportSnapshot) {
+        const restored = onImportSnapshot(result.text);
+        if (!restored.ok) {
+          setSelectedFileName(null);
+          setFileError(restored.error);
+          return;
+        }
+        onClose();
+        return;
+      }
+
       const env = parseInboundPayload(result.text, result.channel, file.name);
       if (!env.cleanedText.trim()) {
         setSelectedFileName(null);
@@ -158,9 +174,10 @@ export const ImportModal: React.FC<ImportModalProps> = ({
     }
   };
 
+  const isSnapshotPayload = isWorkspaceSnapshotJson(payloadText);
   const previewEnvelope = parseInboundPayload(payloadText, channel, selectedFileName ?? undefined);
   const piiPreview = redactLocalPii(previewEnvelope.cleanedText);
-  const hasCleanedContent = previewEnvelope.cleanedText.trim().length > 0;
+  const hasCleanedContent = isSnapshotPayload || previewEnvelope.cleanedText.trim().length > 0;
 
   const handleImportSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -171,8 +188,17 @@ export const ImportModal: React.FC<ImportModalProps> = ({
       whLinearTeam.trim()
     );
     if (modalTab === 'import') {
+      if (isSnapshotPayload && onImportSnapshot) {
+        const restored = onImportSnapshot(payloadText);
+        if (!restored.ok) {
+          setFileError(restored.error);
+          return;
+        }
+        onClose();
+        return;
+      }
       if (!hasCleanedContent) {
-        setFileError('Paste a message or choose a text/email file before importing.');
+        setFileError('Paste a message, snapshot JSON, or choose a file before importing.');
         return;
       }
       onImportText(
@@ -262,7 +288,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
                     ref={fileInputRef}
                     id="inbound-file-upload"
                     type="file"
-                    accept=".pdf,.docx,.doc,.eml,.txt,.md,.vtt,.srt,.json,.html,.htm,.rtf,.csv"
+                    accept=".pdf,.docx,.doc,.eml,.txt,.md,.vtt,.srt,.json,.briefready.json,.html,.htm,.rtf,.csv"
                     onChange={handleFileChange}
                     style={{ display: 'none' }}
                     aria-hidden="true"
@@ -321,7 +347,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
                 id="inbound-payload-textarea"
                 className="request-textarea"
                 style={{ minHeight: 160 }}
-                placeholder="Paste a client email, forwarded message, Slack JSON, or .vtt transcript — or click Choose File (.pdf, .docx, .eml, .txt) above..."
+                placeholder="Paste a client email, Slack JSON, .vtt transcript, or .briefready.json snapshot — or click Choose File above..."
                 value={payloadText}
                 onChange={(e) => {
                   setPayloadText(e.target.value);
@@ -329,11 +355,21 @@ export const ImportModal: React.FC<ImportModalProps> = ({
                 }}
               />
 
-              {previewEnvelope.strippedNotes.length > 0 && payloadText.trim() && (
-                <div className="hygiene-note">
-                  <Shield size={13} />
-                  <span>{previewEnvelope.strippedNotes.join(' · ')}</span>
+              {isSnapshotPayload ? (
+                <div className="hygiene-note" style={{ color: 'var(--emerald)', background: 'var(--emerald-soft)' }}>
+                  <CheckCircle2 size={13} />
+                  <span>
+                    Detected portable BriefReady workspace snapshot (.briefready.json) — ready to restore draft, signed fields &amp; Baseline v1.
+                  </span>
                 </div>
+              ) : (
+                previewEnvelope.strippedNotes.length > 0 &&
+                payloadText.trim() && (
+                  <div className="hygiene-note">
+                    <Shield size={13} />
+                    <span>{previewEnvelope.strippedNotes.join(' · ')}</span>
+                  </div>
+                )
               )}
             </div>
           ) : (
@@ -540,7 +576,11 @@ export const ImportModal: React.FC<ImportModalProps> = ({
               className="btn btn-sm btn-emerald"
               disabled={modalTab === 'import' && !hasCleanedContent}
             >
-              {modalTab === 'import' ? 'Import Message' : 'Save Settings'}
+              {modalTab === 'import'
+                ? isSnapshotPayload
+                  ? 'Load Project Snapshot'
+                  : 'Import Message'
+                : 'Save Settings'}
             </button>
           </div>
         </div>

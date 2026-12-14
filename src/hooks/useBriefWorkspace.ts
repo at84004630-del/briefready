@@ -21,6 +21,7 @@ import {
 } from '../engine/hybridClient';
 import type { HybridRunStatus } from '../shared/relayTypes';
 import { pushWebhookViaRelay, RelayApiError } from '../services/relayApi';
+import { detectDomainPack } from '../engine/lexicon';
 import { SAMPLE_REQUESTS } from '../engine/samples';
 import { parseInboundPayload, readTextUpload } from '../engine/sanitizer';
 import type {
@@ -32,12 +33,25 @@ import type {
   Citation,
   ClientQuestion,
   ClientSubmission,
+  CustomDomainPack,
   DecisionDimensionKey,
   DomainPackKey,
   DraftBrief,
   HighlightSpan,
   SourceChannel,
 } from '../engine/types';
+import {
+  deleteCustomDomainPack,
+  isBuiltinDomainKey,
+  loadCustomDomainPacks,
+  saveCustomDomainPacks,
+  upsertCustomDomainPack,
+} from '../engine/customDomains';
+import {
+  isWorkspaceSnapshotJson,
+  parseWorkspaceSnapshot,
+  serializeWorkspaceSnapshot,
+} from '../engine/snapshot';
 import type { BuilderShareCardRef, ShareCheckFeedback } from '../shared/cardShareTypes';
 import {
   createHostedClientCard,
@@ -94,6 +108,7 @@ interface PersistedWorkspace {
   schemaVersion?: number;
   rawRequest: string;
   domainOverride?: DomainPackKey;
+  selectedCustomRubricId?: string;
   sourceChannel: SourceChannel;
   sourceSender?: string;
   sourceSubject?: string;
@@ -150,6 +165,10 @@ function loadPersistedWorkspace(): PersistedWorkspace {
           schemaVersion: WORKSPACE_SCHEMA_VERSION,
           rawRequest: parsed.rawRequest,
           domainOverride: parsed.domainOverride,
+          selectedCustomRubricId:
+            typeof parsed.selectedCustomRubricId === 'string'
+              ? parsed.selectedCustomRubricId
+              : undefined,
           sourceChannel: parsed.sourceChannel ?? 'manual',
           sourceSender: parsed.sourceSender,
           sourceSubject: parsed.sourceSubject,
@@ -266,7 +285,7 @@ function mergeChecklistPreservingEdits(
 }
 
 function buildBaselineSnapshot(
-  source: Pick<AnalysisResult, 'findings' | 'domain' | 'rawRequest' | 'stats'>,
+  source: Pick<AnalysisResult, 'findings' | 'domain' | 'rubricId' | 'rubricLabel' | 'rawRequest' | 'stats'>,
   targetBrief: DraftBrief,
   respondentName?: string,
   settledCount?: number,
@@ -293,6 +312,8 @@ function buildBaselineSnapshot(
     respondentName,
     shareToken,
     domain: source.domain,
+    rubricId: source.rubricId,
+    rubricLabel: source.rubricLabel,
     rawRequest: source.rawRequest,
     brief: targetBrief,
     confirmedStatements: Array.from(new Set(confirmedStatements)),
@@ -304,10 +325,17 @@ function buildBaselineSnapshot(
 export function useBriefWorkspace() {
   const initial = useMemo(() => loadPersistedWorkspace(), []);
   const toastTimerRef = useRef<number | null>(null);
+  const skipAnalysisSyncForSigRef = useRef<string | null>(null);
 
   const [rawRequest, setRawRequest] = useState<string>(initial.rawRequest);
   const [domainOverride, setDomainOverride] = useState<DomainPackKey | undefined>(
     initial.domainOverride
+  );
+  const [customDomains, setCustomDomains] = useState<CustomDomainPack[]>(() =>
+    loadCustomDomainPacks()
+  );
+  const [selectedCustomRubricId, setSelectedCustomRubricId] = useState<string | undefined>(
+    initial.selectedCustomRubricId
   );
   const [sourceChannel, setSourceChannel] = useState<SourceChannel>(initial.sourceChannel);
   const [sourceMeta, setSourceMeta] = useState<{ sender?: string; subject?: string }>({
@@ -321,9 +349,19 @@ export function useBriefWorkspace() {
   });
   const [webhookUrl, setWebhookUrl] = useState<string>(initial.webhookUrl ?? '');
 
+  const activeCustomPack = useMemo(() => {
+    if (!selectedCustomRubricId) return null;
+    return customDomains.find((p) => p.id === selectedCustomRubricId) ?? null;
+  }, [selectedCustomRubricId, customDomains]);
+
   const deterministicAnalysis = useMemo(
-    () => analyzeProjectRequest(rawRequest, { domain: domainOverride, channel: sourceChannel }),
-    [rawRequest, domainOverride, sourceChannel]
+    () =>
+      analyzeProjectRequest(rawRequest, {
+        domain: activeCustomPack?.baseDomain ?? domainOverride,
+        channel: sourceChannel,
+        customPack: activeCustomPack,
+      }),
+    [rawRequest, domainOverride, sourceChannel, activeCustomPack]
   );
 
   const [analysis, setAnalysis] = useState<AnalysisResult>(deterministicAnalysis);
@@ -380,6 +418,7 @@ export function useBriefWorkspace() {
   const [importModalOpen, setImportModalOpen] = useState(false);
   const [importModalTab, setImportModalTab] = useState<'import' | 'advanced'>('import');
   const [decisionCardOpen, setDecisionCardOpen] = useState(false);
+  const [rubricModalOpen, setRubricModalOpen] = useState(false);
   const [slidesModalOpen, setSlidesModalOpen] = useState(false);
   const [slideTheme, setSlideTheme] = useState<SlideThemeKey>('cream');
   const [customSlides, setCustomSlides] = useState<BriefSlide[] | null>(null);
@@ -468,7 +507,11 @@ export function useBriefWorkspace() {
     const timer = window.setTimeout(() => {
       void analyzeWithHybridCascadeDetailed(
         rawRequest,
-        { domain: domainOverride, channel: sourceChannel },
+        {
+          domain: activeCustomPack?.baseDomain ?? domainOverride,
+          channel: sourceChannel,
+          customPack: activeCustomPack,
+        },
         hybridConfig,
         { signal: controller.signal }
       ).then((outcome) => {
@@ -484,11 +527,17 @@ export function useBriefWorkspace() {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [rawRequest, domainOverride, sourceChannel, hybridConfig, deterministicAnalysis]);
+  }, [rawRequest, domainOverride, sourceChannel, hybridConfig, deterministicAnalysis, activeCustomPack]);
 
   useEffect(() => {
     if (isInitialMount) {
       setIsInitialMount(false);
+      return;
+    }
+
+    const currentSig = `${analysis.rubricId ?? analysis.domain}:${analysis.rawRequest.trim()}`;
+    if (skipAnalysisSyncForSigRef.current === currentSig) {
+      skipAnalysisSyncForSigRef.current = null;
       return;
     }
 
@@ -503,11 +552,16 @@ export function useBriefWorkspace() {
   }, [analysis]);
 
   useEffect(() => {
+    saveCustomDomainPacks(customDomains);
+  }, [customDomains]);
+
+  useEffect(() => {
     try {
       const payload: PersistedWorkspace = {
         schemaVersion: WORKSPACE_SCHEMA_VERSION,
         rawRequest,
         domainOverride,
+        selectedCustomRubricId,
         sourceChannel,
         sourceSender: sourceMeta.sender,
         sourceSubject: sourceMeta.subject,
@@ -527,6 +581,7 @@ export function useBriefWorkspace() {
   }, [
     rawRequest,
     domainOverride,
+    selectedCustomRubricId,
     sourceChannel,
     sourceMeta,
     editedBrief,
@@ -576,6 +631,7 @@ export function useBriefWorkspace() {
   const handleSelectSample = (sampleId: string) => {
     const sample = SAMPLE_REQUESTS.find((s) => s.id === sampleId);
     if (!sample) return;
+    setSelectedCustomRubricId(undefined);
     setDomainOverride(sample.domain);
     setSourceChannel('manual');
     setSourceMeta({});
@@ -591,6 +647,8 @@ export function useBriefWorkspace() {
   };
 
   const handleClearRequest = () => {
+    setSelectedCustomRubricId(undefined);
+    setDomainOverride(undefined);
     setSourceChannel('manual');
     setSourceMeta({});
     setBuilderResolutions({});
@@ -611,6 +669,7 @@ export function useBriefWorkspace() {
     ) {
       setSourceChannel('manual');
       setSourceMeta({});
+      setSelectedCustomRubricId(undefined);
       setDomainOverride(undefined);
       setBuilderResolutions({});
       setSignedResolutions({});
@@ -622,6 +681,43 @@ export function useBriefWorkspace() {
       setEditedChecklist([]);
     }
     setRawRequest(nextText);
+  };
+
+  const handleSelectRubric = (rubricKey: string) => {
+    if (isBuiltinDomainKey(rubricKey)) {
+      setSelectedCustomRubricId(undefined);
+      setDomainOverride(rubricKey);
+      return;
+    }
+    const found = customDomains.find((p) => p.id === rubricKey);
+    if (found) {
+      setSelectedCustomRubricId(found.id);
+      setDomainOverride(found.baseDomain);
+    }
+  };
+
+  const handleSaveCustomDomain = (draft: CustomDomainPack, activate = true) => {
+    const next = upsertCustomDomainPack(customDomains, draft);
+    setCustomDomains(next);
+    const saved = next.find((p) => p.id === draft.id) ?? next[next.length - 1];
+    if (activate && saved) {
+      setSelectedCustomRubricId(saved.id);
+      setDomainOverride(saved.baseDomain);
+    }
+    showToast(`Saved custom 9-point checklist "${draft.label}"`);
+  };
+
+  const handleDeleteCustomDomain = (id: string) => {
+    const target = customDomains.find((p) => p.id === id);
+    const next = deleteCustomDomainPack(customDomains, id);
+    setCustomDomains(next);
+    if (selectedCustomRubricId === id) {
+      setSelectedCustomRubricId(undefined);
+      setDomainOverride(undefined);
+    }
+    if (target) {
+      showToast(`Deleted custom checklist "${target.label}"`);
+    }
   };
 
   const handleResetEdits = () => {
@@ -704,6 +800,10 @@ export function useBriefWorkspace() {
     const result = await readTextUpload(file);
     if (!result.ok) {
       showToast(result.error);
+      return;
+    }
+    if (isWorkspaceSnapshotJson(result.text)) {
+      handleImportSnapshotText(result.text);
       return;
     }
     const env = parseInboundPayload(result.text, result.channel, file.name);
@@ -1092,11 +1192,121 @@ export function useBriefWorkspace() {
     });
   };
 
+  const handleExportSnapshot = (options?: { includeShareSecret?: boolean }) => {
+    const slug = (editedBrief.title || 'briefready-project')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 48) || 'briefready-project';
+    const json = serializeWorkspaceSnapshot(
+      {
+        rawRequest,
+        domainOverride,
+        selectedRubricId: selectedCustomRubricId ?? analysis.domain,
+        customRubric: activeCustomPack,
+        customLibrary: customDomains,
+        sourceChannel,
+        sourceSender: sourceMeta.sender,
+        sourceSubject: sourceMeta.subject,
+        editedBrief,
+        editedChecklist,
+        editedQuestions,
+        builderResolutions,
+        signedResolutions,
+        baseline,
+        customSlides,
+        slideTheme,
+        activeShareCard,
+        webhookUrl: webhookUrl || undefined,
+        linearTeamId: linearTeamId || undefined,
+      },
+      { includeShareSecret: options?.includeShareSecret }
+    );
+    const filename = `${slug}.briefready.json`;
+    downloadTextFile(filename, json, 'application/json;charset=utf-8');
+    showToast(`Saved ${filename}`);
+    return { filename, json };
+  };
+
+  const handleImportSnapshotText = (
+    jsonText: string
+  ): { ok: true; shareSecretStripped: boolean } | { ok: false; error: string } => {
+    const parsed = parseWorkspaceSnapshot(jsonText);
+    if (!parsed.ok) {
+      showToast(parsed.error);
+      return { ok: false, error: parsed.error };
+    }
+    const ws = parsed.snapshot.workspace;
+
+    let nextLibrary = customDomains;
+    if (ws.customLibrary) {
+      for (const pack of ws.customLibrary) {
+        nextLibrary = upsertCustomDomainPack(nextLibrary, pack);
+      }
+    }
+    if (ws.customRubric) {
+      nextLibrary = upsertCustomDomainPack(nextLibrary, ws.customRubric);
+    }
+    if (nextLibrary !== customDomains) {
+      setCustomDomains(nextLibrary);
+    }
+
+    const restoredCustomId =
+      ws.customRubric?.id ??
+      (ws.selectedRubricId &&
+      !isBuiltinDomainKey(ws.selectedRubricId) &&
+      nextLibrary.some((p) => p.id === ws.selectedRubricId)
+        ? ws.selectedRubricId
+        : undefined);
+    const restoredCustomPack = restoredCustomId
+      ? nextLibrary.find((p) => p.id === restoredCustomId) ?? null
+      : null;
+
+    const restoredDomainOverride = ws.domainOverride ?? restoredCustomPack?.baseDomain;
+    const resolvedDomain =
+      restoredCustomPack?.baseDomain ?? restoredDomainOverride ?? detectDomainPack(ws.rawRequest.trim());
+    const resolvedRubricId = restoredCustomPack?.id ?? resolvedDomain;
+
+    skipAnalysisSyncForSigRef.current = `${resolvedRubricId}:${ws.rawRequest.trim()}`;
+
+    setSelectedCustomRubricId(restoredCustomId);
+    setDomainOverride(restoredDomainOverride);
+    setSourceChannel(ws.sourceChannel);
+    setSourceMeta({ sender: ws.sourceSender, subject: ws.sourceSubject });
+    setBuilderResolutions(ws.builderResolutions);
+    setSignedResolutions(ws.signedResolutions);
+    setBaseline(ws.baseline);
+    setCustomSlides(ws.customSlides ?? null);
+    if (ws.slideTheme) setSlideTheme(ws.slideTheme);
+    setActiveShareCard(ws.activeShareCard ?? null);
+    if (ws.webhookUrl !== undefined) setWebhookUrl(ws.webhookUrl);
+    if (ws.linearTeamId !== undefined) setLinearTeamId(ws.linearTeamId);
+    setEditedBrief(ws.editedBrief);
+    setEditedChecklist(ws.editedChecklist);
+    setEditedQuestions(ws.editedQuestions);
+    setFollowUpMsg('');
+    setAppMode('scope');
+    setActiveTab(ws.baseline ? 'brief' : 'clarify');
+    setRawRequest(ws.rawRequest);
+
+    showToast(
+      `Loaded snapshot "${ws.editedBrief.title || 'Project'}"${ws.baseline ? ' · Baseline v1 restored' : ''}`
+    );
+    return { ok: true, shareSecretStripped: parsed.shareSecretStripped };
+  };
+
   const handleDownloadBrief = async (format: BriefDownloadFormat) => {
+    if (format === 'snapshot') {
+      handleExportSnapshot();
+      return;
+    }
+
     if (format === 'slides_studio') {
       setSlidesModalOpen(true);
       return;
     }
+
+    const activeRubricLabel = analysis.rubricLabel;
 
     if (format === 'brief_pdf') {
       setIsExportingPdf(true);
@@ -1105,7 +1315,8 @@ export function useBriefWorkspace() {
           editedBrief,
           analysis.rawRequest,
           baseline,
-          editedQuestions
+          editedQuestions,
+          activeRubricLabel
         );
         downloadBinaryFile('briefready-project-brief.pdf', pdfBytes, 'application/pdf');
         showToast('Downloaded briefready-project-brief.pdf');
@@ -1115,7 +1326,7 @@ export function useBriefWorkspace() {
           analysis.rawRequest,
           baseline,
           editedQuestions,
-          { forWord: false }
+          { forWord: false, rubricLabel: activeRubricLabel }
         );
         printHtmlDocument(html);
         showToast('Opened Save as PDF / Print dialog');
@@ -1131,7 +1342,7 @@ export function useBriefWorkspace() {
         analysis.rawRequest,
         baseline,
         editedQuestions,
-        { forWord: false }
+        { forWord: false, rubricLabel: activeRubricLabel }
       );
       if (printHtmlDocument(html)) {
         showToast('Opened Save as PDF / Print sheet');
@@ -1148,7 +1359,7 @@ export function useBriefWorkspace() {
         analysis.rawRequest,
         baseline,
         editedQuestions,
-        { forWord: true }
+        { forWord: true, rubricLabel: activeRubricLabel }
       );
       downloadTextFile('briefready-project-brief.doc', docHtml, 'application/msword;charset=utf-8');
       showToast('Downloaded briefready-project-brief.doc');
@@ -1160,7 +1371,8 @@ export function useBriefWorkspace() {
         editedBrief,
         analysis.rawRequest,
         baseline,
-        editedQuestions
+        editedQuestions,
+        activeRubricLabel
       );
       downloadTextFile('briefready-project-brief.txt', txt, 'text/plain;charset=utf-8');
       showToast('Downloaded briefready-project-brief.txt');
@@ -1169,7 +1381,7 @@ export function useBriefWorkspace() {
 
     downloadTextFile(
       'briefready-project-brief.md',
-      exportBriefMarkdown(editedBrief, analysis.rawRequest, baseline, editedQuestions),
+      exportBriefMarkdown(editedBrief, analysis.rawRequest, baseline, editedQuestions, activeRubricLabel),
       'text/markdown;charset=utf-8'
     );
     showToast('Downloaded briefready-project-brief.md');
@@ -1195,12 +1407,16 @@ export function useBriefWorkspace() {
 
   const handleImportInbound = (
     cleaned: string,
-    _raw: string,
+    raw: string,
     channel: SourceChannel,
     sender?: string,
     subject?: string,
     channelLabel?: string
   ) => {
+    if (isWorkspaceSnapshotJson(raw)) {
+      handleImportSnapshotText(raw);
+      return;
+    }
     const trimmed = cleaned.trim();
     if (!trimmed) {
       showToast('No readable request text found in that message or file');
@@ -1215,6 +1431,7 @@ export function useBriefWorkspace() {
     setEditedBrief(EMPTY_BRIEF);
     setEditedChecklist([]);
     setEditedQuestions([]);
+    setSelectedCustomRubricId(undefined);
     setSourceChannel(channel);
     setSourceMeta({ sender, subject });
     setDomainOverride(undefined);
@@ -1234,6 +1451,16 @@ export function useBriefWorkspace() {
     rawRequest,
     setRawRequest: handleRequestTextChange,
     setDomainOverride,
+    customDomains,
+    selectedRubricId: analysis.rubricId ?? analysis.domain,
+    activeCustomPack,
+    handleSelectRubric,
+    handleSaveCustomDomain,
+    handleDeleteCustomDomain,
+    rubricModalOpen,
+    setRubricModalOpen,
+    handleExportSnapshot,
+    handleImportSnapshotText,
     sourceChannel,
     sourceMeta,
     hybridConfig,

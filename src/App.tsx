@@ -1,10 +1,11 @@
-import { useState, type DragEvent } from 'react';
+import { useRef, useState, type ChangeEvent, type DragEvent } from 'react';
 import {
   ArrowRight,
   Check,
   CheckSquare,
   Eraser,
   FileCheck2,
+  FolderOpen,
   Play,
   Send,
   Settings2,
@@ -24,6 +25,7 @@ import { ImportModal } from './components/ImportModal';
 import { DecisionCardView } from './components/DecisionCardView';
 import { ScopeCreepPanel } from './components/ScopeCreepPanel';
 import { SlideDeckModal } from './components/SlideDeckModal';
+import { CustomRubricModal } from './components/CustomRubricModal';
 
 const CHANNEL_LABELS: Record<SourceChannel, string> = {
   manual: 'Pasted',
@@ -44,6 +46,19 @@ export function App() {
   const ws = useBriefWorkspace();
   const [isDragOver, setIsDragOver] = useState(false);
   const [draftInput, setDraftInput] = useState('');
+  const snapshotInputRef = useRef<HTMLInputElement>(null);
+
+  const handleQuickSnapshotPick = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.currentTarget.files?.[0];
+    e.currentTarget.value = '';
+    if (!file) return;
+    try {
+      const text = await file.text();
+      ws.handleImportSnapshotText(text);
+    } catch {
+      ws.showToast(`Could not read snapshot "${file.name}"`);
+    }
+  };
 
   const hasRequest = ws.rawRequest.trim().length > 0;
   const activeSampleId = SAMPLE_REQUESTS.find((s) => s.text === ws.rawRequest)?.id ?? null;
@@ -223,7 +238,7 @@ export function App() {
                 className="spotlight-textarea"
                 value={draftInput}
                 onChange={(e) => setDraftInput(e.target.value)}
-                placeholder="Paste any client request here (e.g. 'Hi, we need a 5-page clinic site by April 18 under $4,500, no blog...') — or drop a .eml, .vtt, or .txt file..."
+                placeholder="Paste any client request here (e.g. 'Hi, we need a 5-page clinic site by April 18 under $4,500, no blog...') — or drop .eml, .pdf, or .briefready.json..."
               />
 
               <div className="spotlight-cta-row">
@@ -235,6 +250,13 @@ export function App() {
                     onClick={() => ws.openModalTab('import')}
                   >
                     <Upload size={13} /> Import File / Email
+                  </button>
+                  <button
+                    type="button"
+                    className="text-link-btn"
+                    onClick={() => snapshotInputRef.current?.click()}
+                  >
+                    <FolderOpen size={13} /> Load Snapshot
                   </button>
                   <span style={{ fontSize: '0.74rem', color: 'var(--ink-muted)', display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
                     <ShieldCheck size={12} color="var(--emerald)" /> Private in browser
@@ -378,7 +400,7 @@ export function App() {
 
                   <div className="input-footer">
                     <span>
-                      {wordCount} word{wordCount === 1 ? '' : 's'} · Drop .eml / .vtt / .txt
+                      {wordCount} word{wordCount === 1 ? '' : 's'} · Drop .eml / .pdf / .briefready.json
                     </span>
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.28rem' }}>
                       <ShieldCheck size={12} color="var(--emerald)" />{' '}
@@ -435,6 +457,8 @@ export function App() {
                       contradictions={ws.analysis.contradictions}
                       ambiguitySpread={ws.analysis.ambiguitySpread}
                       domain={ws.analysis.domain}
+                      activeRubricId={ws.selectedRubricId}
+                      customDomains={ws.customDomains}
                       engineMode={ws.analysis.engineMode}
                       hybridStatus={ws.hybridStatus}
                       hybridStatusNote={ws.hybridStatusNote}
@@ -443,6 +467,8 @@ export function App() {
                       builderResolutions={ws.builderResolutions}
                       questions={ws.editedQuestions}
                       onDomainChange={(d) => ws.setDomainOverride(d)}
+                      onSelectRubric={ws.handleSelectRubric}
+                      onOpenCustomizeRubrics={() => ws.setRubricModalOpen(true)}
                       onCiteClick={ws.handleCiteClick}
                       onResolveInline={ws.resolveDecisionInline}
                       onClearInline={ws.clearInlineResolution}
@@ -478,6 +504,7 @@ export function App() {
                       checklistCount={ws.editedChecklist.length}
                       checklistDoneCount={checklistDoneCount}
                       onChange={ws.setEditedBrief}
+                      rubricLabel={ws.analysis.rubricLabel}
                       onCiteClick={ws.handleCiteClick}
                       onCopy={ws.handleCopy}
                       onNotify={ws.showToast}
@@ -585,6 +612,7 @@ export function App() {
         onImportText={(cleaned, raw, ch, sender, subject) =>
           ws.handleImportInbound(cleaned, raw, ch, sender, subject, CHANNEL_LABELS[ch])
         }
+        onImportSnapshot={ws.handleImportSnapshotText}
         onSaveIntegrations={(cfg, wh, authToken, teamId) => {
           ws.setHybridConfig(cfg);
           ws.setWebhookUrl(wh);
@@ -629,11 +657,35 @@ export function App() {
         onClose={() => ws.setSlidesModalOpen(false)}
       />
 
+      <CustomRubricModal
+        open={ws.rubricModalOpen}
+        customDomains={ws.customDomains}
+        activeRubricId={ws.selectedRubricId}
+        onSaveRubric={ws.handleSaveCustomDomain}
+        onDeleteRubric={ws.handleDeleteCustomDomain}
+        onClose={() => ws.setRubricModalOpen(false)}
+      />
+
+      <input
+        ref={snapshotInputRef}
+        id="quick-snapshot-upload"
+        type="file"
+        accept=".briefready.json,.json"
+        onChange={handleQuickSnapshotPick}
+        style={{ display: 'none' }}
+        aria-hidden="true"
+        tabIndex={-1}
+      />
+
       <div className="visually-hidden" aria-live="polite" aria-atomic="true">
         {ws.toastMsg ?? ''}
       </div>
 
-      {ws.toastMsg && !ws.importModalOpen && !ws.decisionCardOpen && !ws.slidesModalOpen && (
+      {ws.toastMsg &&
+        !ws.importModalOpen &&
+        !ws.decisionCardOpen &&
+        !ws.slidesModalOpen &&
+        !ws.rubricModalOpen && (
         <div className="toast" aria-hidden="true">
           {ws.toastMsg}
         </div>

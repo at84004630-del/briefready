@@ -6,6 +6,7 @@ import type {
   Citation,
   ClientQuestion,
   ClientSubmission,
+  CustomDomainPack,
   DecisionCardQuestion,
   DecisionDimension,
   DecisionDimensionKey,
@@ -33,19 +34,27 @@ function uniqueCitations(findings: AuditFinding[]): Citation[] {
 
 export function evaluateDecisions(
   findings: AuditFinding[],
-  domain: DomainPackKey = 'website'
+  domain: DomainPackKey = 'website',
+  customOverrides?: CustomDomainPack['domainOverrides']
 ): {
   decisions: DecisionDimension[];
   missingFindings: AuditFinding[];
 } {
   const decisions: DecisionDimension[] = [];
   const missingFindings: AuditFinding[] = [];
-  const overrides = DOMAIN_PACKS[domain].domainOverrides;
+  const overrides = customOverrides
+    ? { ...DOMAIN_PACKS[domain].domainOverrides, ...customOverrides }
+    : DOMAIN_PACKS[domain].domainOverrides;
   let missingIdx = 1;
 
   for (const dim of DECISION_CATALOG) {
     const label = overrides[dim.key]?.label ?? dim.label;
     const defaultQuestion = overrides[dim.key]?.defaultQuestion ?? dim.defaultQuestion;
+    const hasCustomLabel = Boolean(
+      customOverrides?.[dim.key]?.label &&
+        customOverrides[dim.key]!.label.trim() !== dim.label
+    );
+    const missingHeading = hasCustomLabel ? `${label} missing` : dim.missingTitle;
     const related = findings.filter((f) => f.decisionKey === dim.key);
     const confirmed = related.filter((f) => f.status === 'Confirmed');
     const unclear = related.filter((f) => f.status === 'Unclear');
@@ -82,14 +91,14 @@ export function evaluateDecisions(
         key: dim.key,
         label,
         status: 'Missing',
-        summary: dim.missingTitle,
+        summary: missingHeading,
         citation: null,
       });
       missingFindings.push({
         id: `m-${missingIdx++}`,
         status: 'Missing',
         category: 'Decision',
-        title: dim.missingTitle,
+        title: missingHeading,
         detail: dim.missingDetail,
         citation: null,
         decisionKey: dim.key,

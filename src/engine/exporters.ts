@@ -47,6 +47,7 @@ export interface NormalizedBriefExport {
   title: string;
   statusLine: string;
   statusTone: 'agreed' | 'ready' | 'draft';
+  rubricLabel?: string;
   overview: string;
   deliverables: string[];
   features: string[];
@@ -62,7 +63,8 @@ export function buildNormalizedBriefExport(
   brief: DraftBrief,
   rawRequest: string,
   baseline: BaselineSnapshot | null = null,
-  openQuestions: ClientQuestion[] = []
+  openQuestions: ClientQuestion[] = [],
+  options: { rubricLabel?: string } = {}
 ): NormalizedBriefExport {
   const openFieldsCount = brief.fields.filter((f) => f.isTbc || f.draftByBuilder).length;
   const overviewField = brief.fields.find((f) => f.key === 'projectSummary');
@@ -123,6 +125,7 @@ export function buildNormalizedBriefExport(
     title: brief.title.trim() || 'Project Brief',
     statusLine,
     statusTone,
+    rubricLabel: options.rubricLabel?.trim() || baseline?.rubricLabel?.trim() || undefined,
     overview: overviewField?.value?.trim() ?? '',
     deliverables: cleanBulletLines(brief.deliverables),
     features: cleanBulletLines(brief.features),
@@ -141,14 +144,16 @@ export function exportBriefMarkdown(
   brief: DraftBrief,
   rawRequest: string,
   baseline: BaselineSnapshot | null = null,
-  openQuestions: ClientQuestion[] = []
+  openQuestions: ClientQuestion[] = [],
+  rubricLabel?: string
 ): string {
-  const data = buildNormalizedBriefExport(brief, rawRequest, baseline, openQuestions);
+  const data = buildNormalizedBriefExport(brief, rawRequest, baseline, openQuestions, { rubricLabel });
 
   const lines: string[] = [
     `# ${data.title}`,
     '',
     `**Status:** ${data.statusLine}`,
+    ...(data.rubricLabel ? [`**Scope Checklist:** ${data.rubricLabel}`] : []),
     '',
   ];
 
@@ -223,13 +228,15 @@ export function exportBriefPlainText(
   brief: DraftBrief,
   rawRequest: string,
   baseline: BaselineSnapshot | null = null,
-  openQuestions: ClientQuestion[] = []
+  openQuestions: ClientQuestion[] = [],
+  rubricLabel?: string
 ): string {
-  const data = buildNormalizedBriefExport(brief, rawRequest, baseline, openQuestions);
+  const data = buildNormalizedBriefExport(brief, rawRequest, baseline, openQuestions, { rubricLabel });
   const lines: string[] = [
     data.title.toUpperCase(),
     '='.repeat(Math.min(72, Math.max(24, data.title.length))),
     `Status: ${data.statusLine}`,
+    ...(data.rubricLabel ? [`Scope Checklist: ${data.rubricLabel}`] : []),
     '',
   ];
 
@@ -295,10 +302,12 @@ export function exportBriefDocumentHtml(
   rawRequest: string,
   baseline: BaselineSnapshot | null = null,
   openQuestions: ClientQuestion[] = [],
-  options: { forWord?: boolean } = {}
+  options: { forWord?: boolean; rubricLabel?: string } = {}
 ): string {
   const forWord = Boolean(options.forWord);
-  const data = buildNormalizedBriefExport(brief, rawRequest, baseline, openQuestions);
+  const data = buildNormalizedBriefExport(brief, rawRequest, baseline, openQuestions, {
+    rubricLabel: options.rubricLabel,
+  });
 
   const badgeColors = (tone: NormalizedBriefDetail['badgeTone']) => {
     switch (tone) {
@@ -410,7 +419,7 @@ ${htmlOpen}
 <body>
   <div class="doc-wrap">
     <div style="font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#034f46;margin-bottom:6px;">
-      BriefReady · Client-Verified Scope Brief
+      BriefReady · Client-Verified Scope Brief${data.rubricLabel ? ` · ${escapeHtml(data.rubricLabel)}` : ''}
     </div>
     <h1>${escapeHtml(data.title)}</h1>
     <div style="display:inline-block;padding:5px 11px;border-radius:6px;font-size:12.5px;font-weight:700;margin-bottom:14px;${statusColors}">
@@ -623,7 +632,8 @@ export type BriefDownloadFormat =
   | 'doc'
   | 'print'
   | 'txt'
-  | 'md';
+  | 'md'
+  | 'snapshot';
 
 export type ExportChannel =
   | 'gmail'

@@ -2,11 +2,13 @@ import type {
   AnalysisResult,
   AnalysisStats,
   AuditFinding,
+  CustomDomainPack,
   DecisionDimension,
   DomainPackKey,
   HighlightSpan,
   SourceChannel,
 } from './types';
+import { applyCustomSpreadOverrides } from './customDomains';
 import { extractConfirmedAndUnclear } from './extractors';
 import {
   buildChecklist,
@@ -14,7 +16,7 @@ import {
   buildDraftBrief,
   evaluateDecisions,
 } from './briefBuilder';
-import { detectDomainPack } from './lexicon';
+import { detectDomainPack, DOMAIN_PACKS } from './lexicon';
 import { parseInboundPayload } from './sanitizer';
 import { assessAmbiguitySpread, detectContradictions } from './riskAndDiff';
 
@@ -22,6 +24,7 @@ export interface AnalyzeOptions {
   domain?: DomainPackKey;
   channel?: SourceChannel;
   filename?: string;
+  customPack?: CustomDomainPack | null;
 }
 
 export function computeAnalysisStats(
@@ -48,12 +51,18 @@ export function analyzeProjectRequest(
   const envelope = parseInboundPayload(rawRequest, channel, options.filename);
   const workingText = envelope.cleanedText;
   const trimmed = workingText.trim();
-  const domain = options.domain ?? detectDomainPack(trimmed);
+  const customPack = options.customPack ?? null;
+  const domain = customPack?.baseDomain ?? options.domain ?? detectDomainPack(trimmed);
+  const rubricId = customPack?.id ?? domain;
+  const rubricLabel = customPack?.label ?? DOMAIN_PACKS[domain].label;
 
   if (!trimmed) {
     return {
       rawRequest: workingText,
       domain,
+      rubricId,
+      rubricLabel,
+      customPack,
       envelope,
       findings: [],
       decisions: [],
@@ -91,18 +100,28 @@ export function analyzeProjectRequest(
   }
 
   const extracted = extractConfirmedAndUnclear(workingText);
-  const { decisions, missingFindings } = evaluateDecisions(extracted, domain);
+  const { decisions, missingFindings } = evaluateDecisions(
+    extracted,
+    domain,
+    customPack?.domainOverrides
+  );
   const findings = [...extracted, ...missingFindings];
 
   const brief = buildDraftBrief(workingText, findings, decisions);
   const checklist = buildChecklist(findings, decisions);
   const questions = buildClientQuestions(findings, decisions);
   const contradictions = detectContradictions(findings, workingText);
-  const ambiguitySpread = assessAmbiguitySpread(decisions, findings, domain);
+  const ambiguitySpread = applyCustomSpreadOverrides(
+    assessAmbiguitySpread(decisions, findings, domain),
+    customPack
+  );
 
   return {
     rawRequest: workingText,
     domain,
+    rubricId,
+    rubricLabel,
+    customPack,
     envelope,
     findings,
     decisions,

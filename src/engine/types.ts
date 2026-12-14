@@ -192,12 +192,26 @@ export interface ClientSubmission {
   answers: ClientAnswerEntry[];
 }
 
+export interface CustomDomainPack {
+  id: string;
+  baseDomain: DomainPackKey;
+  label: string;
+  shortLabel: string;
+  description: string;
+  domainOverrides: Partial<Record<DecisionDimensionKey, { label: string; defaultQuestion: string }>>;
+  minimalInterpretation?: string;
+  maximalInterpretation?: string;
+  updatedAt?: string;
+}
+
 export interface BaselineSnapshot {
   id: string;
   lockedAt: string;
   respondentName?: string;
   shareToken?: string;
   domain: DomainPackKey;
+  rubricId?: string;
+  rubricLabel?: string;
   rawRequest: string;
   brief: DraftBrief;
   confirmedStatements: string[];
@@ -242,6 +256,9 @@ export interface AnalysisStats {
 export interface AnalysisResult {
   rawRequest: string;
   domain: DomainPackKey;
+  rubricId?: string;
+  rubricLabel?: string;
+  customPack?: CustomDomainPack | null;
   envelope?: SourceEnvelope;
   findings: AuditFinding[];
   decisions: DecisionDimension[];

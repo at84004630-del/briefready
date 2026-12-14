@@ -19,6 +19,7 @@ import type {
   Citation,
   ClientQuestion,
   ContradictionItem,
+  CustomDomainPack,
   DecisionDimension,
   DecisionDimensionKey,
   DomainPackKey,
@@ -46,6 +47,8 @@ interface AuditPanelProps {
   contradictions: ContradictionItem[];
   ambiguitySpread: AmbiguitySpread;
   domain: DomainPackKey;
+  activeRubricId?: string;
+  customDomains?: CustomDomainPack[];
   engineMode: 'deterministic' | 'hybrid_verified';
   hybridStatus?: HybridRunStatus;
   hybridStatusNote?: string | null;
@@ -54,6 +57,8 @@ interface AuditPanelProps {
   builderResolutions: Partial<Record<DecisionDimensionKey, BuilderDecisionResolution>>;
   questions: ClientQuestion[];
   onDomainChange: (domain: DomainPackKey) => void;
+  onSelectRubric?: (rubricId: string) => void;
+  onOpenCustomizeRubrics?: () => void;
   onCiteClick: (citation: Citation) => void;
   onResolveInline: (key: DecisionDimensionKey, label: string, value: string) => void;
   onClearInline: (key: DecisionDimensionKey) => void;
@@ -78,6 +83,8 @@ export const AuditPanel: React.FC<AuditPanelProps> = ({
   contradictions,
   ambiguitySpread,
   domain,
+  activeRubricId,
+  customDomains = [],
   engineMode,
   hybridStatus = 'idle',
   hybridStatusNote = null,
@@ -86,6 +93,8 @@ export const AuditPanel: React.FC<AuditPanelProps> = ({
   builderResolutions,
   questions,
   onDomainChange,
+  onSelectRubric,
+  onOpenCustomizeRubrics,
   onCiteClick,
   onResolveInline,
   onClearInline,
@@ -406,14 +415,21 @@ export const AuditPanel: React.FC<AuditPanelProps> = ({
           )}
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
           <label htmlFor="domain-pack-select" className="visually-hidden">
             Project Type
           </label>
           <select
             id="domain-pack-select"
-            value={domain}
-            onChange={(e) => onDomainChange(e.target.value as DomainPackKey)}
+            value={activeRubricId ?? domain}
+            onChange={(e) => {
+              const nextVal = e.target.value;
+              if (onSelectRubric) {
+                onSelectRubric(nextVal);
+              } else {
+                onDomainChange(nextVal as DomainPackKey);
+              }
+            }}
             style={{
               border: '1px solid var(--border)',
               borderRadius: '999px',
@@ -424,12 +440,33 @@ export const AuditPanel: React.FC<AuditPanelProps> = ({
               color: 'var(--ink-secondary)',
             }}
           >
-            {Object.values(DOMAIN_PACKS).map((pack) => (
-              <option key={pack.key} value={pack.key}>
-                {pack.shortLabel}
-              </option>
-            ))}
+            <optgroup label="Built-In Checklists">
+              {Object.values(DOMAIN_PACKS).map((pack) => (
+                <option key={pack.key} value={pack.key}>
+                  {pack.shortLabel}
+                </option>
+              ))}
+            </optgroup>
+            {customDomains.length > 0 && (
+              <optgroup label="Custom Checklists">
+                {customDomains.map((pack) => (
+                  <option key={pack.id} value={pack.id}>
+                    {pack.shortLabel}
+                  </option>
+                ))}
+              </optgroup>
+            )}
           </select>
+          {onOpenCustomizeRubrics && (
+            <button
+              type="button"
+              className="text-link-btn"
+              onClick={onOpenCustomizeRubrics}
+              title="Customize or create 9-point project checklists"
+            >
+              <SlidersHorizontal size={12} /> Customize
+            </button>
+          )}
           {engineMode === 'hybrid_verified' && (
             <span className="badge badge-cobalt">
               <Sparkles size={10} /> AI

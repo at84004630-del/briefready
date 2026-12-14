@@ -35,6 +35,7 @@ interface BriefEditorProps {
   rawRequest: string;
   isBaselineLocked: boolean;
   baseline?: BaselineSnapshot | null;
+  rubricLabel?: string;
   questions?: ClientQuestion[];
   sourceMeta?: { sender?: string; subject?: string };
   checklistCount?: number;
@@ -94,6 +95,7 @@ export const BriefEditor: React.FC<BriefEditorProps> = ({
   rawRequest,
   isBaselineLocked,
   baseline = null,
+  rubricLabel,
   questions = [],
   sourceMeta,
   checklistCount = 0,
@@ -251,7 +253,13 @@ export const BriefEditor: React.FC<BriefEditorProps> = ({
           <button
             type="button"
             className="btn btn-sm"
-            onClick={() => triggerCopy(exportBriefPlainText(brief, rawRequest, baseline, questions), 'txt', 'Clean Brief')}
+            onClick={() =>
+              triggerCopy(
+                exportBriefPlainText(brief, rawRequest, baseline, questions, rubricLabel),
+                'txt',
+                'Clean Brief'
+              )
+            }
           >
             {copiedKey === 'txt' ? <Check size={12} /> : <Copy size={12} />}
             {copiedKey === 'txt' ? 'Copied!' : 'Copy Brief'}
