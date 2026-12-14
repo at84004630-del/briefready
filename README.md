@@ -31,7 +31,7 @@ BriefReady enforces **quote-backed clarity**:
 | **3** | **Portable Workspace Snapshots, Custom Domain Checklists & Multi-Format Export** | Export/restore full `.briefready.json` project backups stripping `manageSecret` (`src/engine/snapshot.ts`), author and persist custom 9-point domain checklists (`src/components/CustomRubricModal.tsx`, `src/engine/customDomains.ts`), and export binary Project Brief PDFs, editable 16:9 App-Themed Slide Deck PDFs (`src/components/SlideDeckModal.tsx`, `src/engine/pdfWriter.ts`), Word `.doc`, Markdown `.md`, and plain text `.txt`. |
 
 Plus post-Round-2 polish & judge-readiness additions:
-- **Split-Screen Login Experience & Studio Session Auth:** HMAC-SHA256 signed `HttpOnly` session cookies (`api/auth/[action].ts`), interactive product showcase + login-page-only Demo Account (`src/components/LoginPage.tsx`), Google ID-token backend verification (`handleGoogleLoginRequest`), and zero-auth bypass kept intact for `/card/<token>`.
+- **Split-Screen Login Experience & Studio Session Auth:** HMAC-SHA256 signed `HttpOnly` session cookies (`api/auth/[action].ts`), interactive product showcase + login-page-only Demo Account (`src/components/LoginPage.tsx`), Google ID-token backend verification (`handleGoogleLoginRequest`, automatically shown in the UI when `GOOGLE_CLIENT_ID` is configured), and zero-auth bypass kept intact for `/card/<token>`.
 - **Reliable Multi-Channel Brief Delivery:** Smart line-boundary URL fitting so Gmail/Outlook/Mail App retain the actual brief instead of dropping text, synchronous clipboard backup, popup-block detection, and the **Preview & Edit Message** modal (`src/components/SendMessagePreviewModal.tsx`).
 
 ---
@@ -66,7 +66,7 @@ briefready/
 │   ├── services/                 Typed fetch clients (authApi, shareCardApi, relayApi)
 │   ├── shared/                   Request/response & state TypeScript contracts
 │   └── utils/                    Clipboard/popup-safe dispatchers & canvas PDF rasterizer
-├── tests/                        9 Vitest suites covering analyzer, sanitizer, auth, APIs & exports
+├── tests/                        10 Vitest suites (67 tests) covering analyzer, sanitizer, auth, APIs, edge cases & exports
 ├── docs/                         Pitch Deck PDF & submission architecture records
 ├── vercel.json                   SPA + /api/(.*) routing config
 └── vite.config.ts                Vite 5 build + local API dev/preview middleware parity
@@ -99,7 +99,7 @@ Copy `.env.example` to `.env.local` (for local runs) or configure in Vercel Proj
 | Variable | Purpose | Required? |
 |---|---|---|
 | `AUTH_SESSION_SECRET` | Signs `HttpOnly` auth cookies via HMAC-SHA256 | Recommended in production |
-| `GOOGLE_CLIENT_ID` / `VITE_GOOGLE_CLIENT_ID` | Activates Google Identity Services OAuth button | Optional (required for Google login) |
+| `GOOGLE_CLIENT_ID` / `VITE_GOOGLE_CLIENT_ID` | Enables Google Identity Services sign-in (shown in UI when set) | Optional |
 | `BLOB_READ_WRITE_TOKEN` | Persists 7-day `/card/<token>` sign-off cards in Vercel Blob | Required in production for hosted links |
 | `GEMINI_API_KEY` / `GROQ_API_KEY` | Enables keyless Hybrid AI review (`/api/analyze-hybrid`) | Optional |
 
