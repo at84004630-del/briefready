@@ -18,9 +18,11 @@ function makeHybridReq(body: unknown, ip = '203.0.113.42'): Request {
 }
 
 describe('Keyless Hybrid AI Relay & Quote Gate (/api/analyze-hybrid)', () => {
-  it('returns clean 503 JSON when GEMINI_API_KEY is absent', async () => {
+  it('returns clean 503 JSON when GROQ_API_KEY and GEMINI_API_KEY are absent', async () => {
+    const prevGroq = process.env.GROQ_API_KEY;
     const prevGemini = process.env.GEMINI_API_KEY;
     const prevGoogle = process.env.GOOGLE_API_KEY;
+    delete process.env.GROQ_API_KEY;
     delete process.env.GEMINI_API_KEY;
     delete process.env.GOOGLE_API_KEY;
 
@@ -34,8 +36,9 @@ describe('Keyless Hybrid AI Relay & Quote Gate (/api/analyze-hybrid)', () => {
       );
       expect(res.status).toBe(503);
       const data = await res.json();
-      expect(data.error).toContain('GEMINI_API_KEY');
+      expect(data.error).toContain('GROQ_API_KEY');
     } finally {
+      if (prevGroq !== undefined) process.env.GROQ_API_KEY = prevGroq;
       if (prevGemini !== undefined) process.env.GEMINI_API_KEY = prevGemini;
       if (prevGoogle !== undefined) process.env.GOOGLE_API_KEY = prevGoogle;
     }
@@ -273,5 +276,83 @@ describe('Keyless Hybrid AI Relay & Quote Gate (/api/analyze-hybrid)', () => {
     expect(unconfigured.status).toBe('unconfigured');
     expect(unconfigured.message).toContain('GEMINI_API_KEY');
     expect(unconfigured.result.engineMode).toBe('deterministic');
+  });
+
+  it('routes GROQ_API_KEY requests to Groq Chat Completions, maps balanced/fast models, and parses choices JSON', async () => {
+    let seenEndpoint = '';
+    let seenAuth = '';
+    let seenBody: Record<string, unknown> = {};
+
+    const resFast = await handleAnalyzeHybridRequest(
+      makeHybridReq({
+        text: 'Build an onboarding portal with audit trails and Stripe billing before August 15.',
+        domain: 'saas',
+        model: 'fast',
+      }),
+      {
+        groqApiKey: 'gsk_unit_test_dummy_key',
+        rateLimiter: createRateLimiter({ limit: 5, windowMs: 60_000 }),
+        fetchImpl: async (url, init) => {
+          seenEndpoint = String(url);
+          seenAuth = (init?.headers as Record<string, string>).Authorization;
+          seenBody = JSON.parse(String(init?.body ?? '{}'));
+          return new Response(
+            JSON.stringify({
+              choices: [
+                {
+                  message: {
+                    content: JSON.stringify({
+                      claims: [
+                        {
+                          status: 'Confirmed',
+                          category: 'Feature',
+                          title: 'Audit trail logging',
+                          detail: 'Confirmed onboarding portal with audit trails.',
+                          exact_verbatim_quote: 'audit trails',
+                          decisionKey: 'functionality',
+                        },
+                      ],
+                    }),
+                  },
+                },
+              ],
+            }),
+            { status: 200 }
+          );
+        },
+      }
+    );
+
+    expect(resFast.status).toBe(200);
+    expect(seenEndpoint).toBe('https://api.groq.com/openai/v1/chat/completions');
+    expect(seenAuth).toBe('Bearer gsk_unit_test_dummy_key');
+    expect(seenBody.model).toBe('llama-3.1-8b-instant');
+    expect(seenBody.response_format).toEqual({ type: 'json_object' });
+    const fastJson = await resFast.json();
+    expect(fastJson.modelUsed).toBe('llama-3.1-8b-instant');
+    expect(fastJson.claims).toHaveLength(1);
+    expect(fastJson.claims[0].exact_verbatim_quote).toBe('audit trails');
+
+    const resBalanced = await handleAnalyzeHybridRequest(
+      makeHybridReq({
+        text: 'Need a Shopify storefront redesign before October 1.',
+        domain: 'ecommerce',
+        model: 'balanced',
+      }),
+      {
+        groqApiKey: 'gsk_unit_test_dummy_key',
+        rateLimiter: createRateLimiter({ limit: 5, windowMs: 60_000 }),
+        fetchImpl: async (_url, init) => {
+          const parsed = JSON.parse(String(init?.body ?? '{}'));
+          expect(parsed.model).toBe('llama-3.3-70b-versatile');
+          return new Response(JSON.stringify({ choices: [{ message: { content: '{"claims":[]}' } }] }), {
+            status: 200,
+          });
+        },
+      }
+    );
+    expect(resBalanced.status).toBe(200);
+    const balJson = await resBalanced.json();
+    expect(balJson.modelUsed).toBe('llama-3.3-70b-versatile');
   });
 });

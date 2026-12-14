@@ -14,10 +14,27 @@ const VALID_CATEGORIES = new Set<FindingCategory>([
 ]);
 
 export const VALID_HYBRID_MODELS = new Set<HybridRelayModel>([
+  'balanced',
+  'complex',
+  'fast',
+  'llama-3.3-70b-versatile',
+  'llama-3.1-8b-instant',
   'gemini-4-hydrogen',
   'gemini-4-argon',
   'gemini-3.5-flash-lite',
 ]);
+
+/** Maps friendly UI presets or explicit model IDs to active Groq production model identifiers. */
+export function resolveGroqModel(requestedModel?: string): string {
+  if (
+    requestedModel === 'fast' ||
+    requestedModel === 'gemini-3.5-flash-lite' ||
+    requestedModel === 'llama-3.1-8b-instant'
+  ) {
+    return 'llama-3.1-8b-instant';
+  }
+  return 'llama-3.3-70b-versatile';
+}
 
 export const VALID_DOMAINS = new Set<DomainPackKey>([
   'website',
@@ -117,6 +134,11 @@ export function extractClaimsFromApiResponse(data: unknown): HybridCandidateClai
     if (isRecord(content) && Array.isArray(content.parts) && isRecord(content.parts[0])) {
       const text = content.parts[0].text;
       if (typeof text === 'string') rawJsonText = text;
+    }
+  } else if (Array.isArray(data.choices) && isRecord(data.choices[0])) {
+    const message = data.choices[0].message;
+    if (isRecord(message) && typeof message.content === 'string') {
+      rawJsonText = message.content;
     }
   }
 

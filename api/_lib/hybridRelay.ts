@@ -7,6 +7,7 @@ import { getClientIp, jsonResponse, readJsonBody } from './httpUtils.js';
 import {
   buildHybridExtractionPrompt,
   extractClaimsFromApiResponse,
+  resolveGroqModel,
   VALID_DOMAINS,
   VALID_HYBRID_MODELS,
 } from './hybridPrompt.js';
@@ -14,12 +15,14 @@ import { createRateLimiter, rateLimitResponse, type RateLimiter } from './rateLi
 
 const MAX_HYBRID_BODY_BYTES = 24_576;
 const MAX_REQUEST_CHARS = 12_000;
-const GEMINI_TIMEOUT_MS = 9_000;
-const DEFAULT_INTERACTIONS_ENDPOINT = 'https://generativelanguage.googleapis.com/v1/interactions';
+const UPSTREAM_TIMEOUT_MS = 9_000;
+const GROQ_CHAT_ENDPOINT = 'https://api.groq.com/openai/v1/chat/completions';
+const GEMINI_INTERACTIONS_ENDPOINT = 'https://generativelanguage.googleapis.com/v1/interactions';
 
 const defaultHybridLimiter = createRateLimiter({ limit: 15, windowMs: 60_000 });
 
 export interface HybridRelayDeps {
+  groqApiKey?: string;
   apiKey?: string;
   endpointUrl?: string;
   modelOverride?: string;
@@ -27,7 +30,71 @@ export interface HybridRelayDeps {
   rateLimiter?: RateLimiter;
 }
 
-/** Handles POST /api/analyze-hybrid with rate limiting, server Gemini key lookup, and zero storage. */
+type ProviderConfig =
+  | { provider: 'groq'; apiKey: string; endpoint: string; modelUsed: string }
+  | { provider: 'gemini'; apiKey: string; endpoint: string; modelUsed: string };
+
+function resolveAiProvider(
+  requestedModel: string | undefined,
+  deps: HybridRelayDeps
+): ProviderConfig | null {
+  // Explicit unit-test override via deps.apiKey takes precedence when deps.groqApiKey is unset
+  if (deps.apiKey?.trim() && !deps.groqApiKey?.trim()) {
+    return {
+      provider: 'gemini',
+      apiKey: deps.apiKey.trim(),
+      endpoint:
+        deps.endpointUrl?.trim() ||
+        process.env.GEMINI_INTERACTIONS_URL?.trim() ||
+        GEMINI_INTERACTIONS_ENDPOINT,
+      modelUsed:
+        deps.modelOverride?.trim() ||
+        process.env.GEMINI_HYBRID_MODEL?.trim() ||
+        (requestedModel && VALID_HYBRID_MODELS.has(requestedModel as HybridRelayModel)
+          ? requestedModel
+          : 'gemini-4-hydrogen'),
+    };
+  }
+
+  const groqKey = deps.groqApiKey?.trim() || process.env.GROQ_API_KEY?.trim() || '';
+  if (groqKey) {
+    return {
+      provider: 'groq',
+      apiKey: groqKey,
+      endpoint: deps.endpointUrl?.trim() || process.env.GROQ_API_URL?.trim() || GROQ_CHAT_ENDPOINT,
+      modelUsed:
+        deps.modelOverride?.trim() ||
+        process.env.GROQ_HYBRID_MODEL?.trim() ||
+        resolveGroqModel(requestedModel),
+    };
+  }
+
+  const geminiKey =
+    deps.apiKey?.trim() ||
+    process.env.GEMINI_API_KEY?.trim() ||
+    process.env.GOOGLE_API_KEY?.trim() ||
+    '';
+  if (geminiKey) {
+    return {
+      provider: 'gemini',
+      apiKey: geminiKey,
+      endpoint:
+        deps.endpointUrl?.trim() ||
+        process.env.GEMINI_INTERACTIONS_URL?.trim() ||
+        GEMINI_INTERACTIONS_ENDPOINT,
+      modelUsed:
+        deps.modelOverride?.trim() ||
+        process.env.GEMINI_HYBRID_MODEL?.trim() ||
+        (requestedModel && VALID_HYBRID_MODELS.has(requestedModel as HybridRelayModel)
+          ? requestedModel
+          : 'gemini-4-hydrogen'),
+    };
+  }
+
+  return null;
+}
+
+/** Handles POST /api/analyze-hybrid using Groq or Gemini server keys with zero prompt storage. */
 export async function handleAnalyzeHybridRequest(
   request: Request,
   deps: HybridRelayDeps = {}
@@ -46,7 +113,7 @@ export async function handleAnalyzeHybridRequest(
   const data = parsedBody.data as Partial<HybridRelayRequest> | null;
   const text = typeof data?.text === 'string' ? data.text.trim() : '';
   const domain = data?.domain;
-  const requestedModel = data?.model;
+  const requestedModel = typeof data?.model === 'string' ? data.model : undefined;
 
   if (!text) {
     return jsonResponse({ error: 'Client text cannot be empty.' }, 400);
@@ -61,56 +128,65 @@ export async function handleAnalyzeHybridRequest(
     return jsonResponse({ error: 'Invalid domain rubric.' }, 400);
   }
 
-  const apiKey =
-    deps.apiKey?.trim() ||
-    process.env.GEMINI_API_KEY?.trim() ||
-    process.env.GOOGLE_API_KEY?.trim() ||
-    '';
-
-  if (!apiKey) {
+  const resolved = resolveAiProvider(requestedModel, deps);
+  if (!resolved) {
     return jsonResponse(
       {
         error:
-          'Hosted Hybrid AI is not configured on this server (missing GEMINI_API_KEY). Falling back to deterministic audit.',
+          'Hosted Hybrid AI is not configured on this server (missing GROQ_API_KEY / GEMINI_API_KEY). Falling back to deterministic audit.',
       },
       503
     );
   }
-
-  const modelUsed: string =
-    deps.modelOverride?.trim() ||
-    process.env.GEMINI_HYBRID_MODEL?.trim() ||
-    (requestedModel && VALID_HYBRID_MODELS.has(requestedModel as HybridRelayModel)
-      ? requestedModel
-      : 'gemini-4-hydrogen');
-
-  const endpoint =
-    deps.endpointUrl?.trim() ||
-    process.env.GEMINI_INTERACTIONS_URL?.trim() ||
-    DEFAULT_INTERACTIONS_ENDPOINT;
 
   const prompt = buildHybridExtractionPrompt(text, domain);
   const fetchImpl = deps.fetchImpl ?? fetch;
   const startedAt = Date.now();
 
   try {
-    const upstream = await fetchImpl(endpoint, {
+    const headers: Record<string, string> =
+      resolved.provider === 'groq'
+        ? {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${resolved.apiKey}`,
+          }
+        : {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': resolved.apiKey,
+          };
+
+    const requestPayload =
+      resolved.provider === 'groq'
+        ? {
+            model: resolved.modelUsed,
+            messages: [
+              {
+                role: 'system',
+                content:
+                  'Return strict JSON with a "claims" array. Never invent unquoted facts or alter quoted spans.',
+              },
+              { role: 'user', content: prompt },
+            ],
+            response_format: { type: 'json_object' },
+            temperature: 0.1,
+            max_tokens: 1500,
+          }
+        : {
+            model: resolved.modelUsed,
+            input: prompt,
+            store: false,
+            response_mime_type: 'application/json',
+            generation_config: {
+              max_output_tokens: 1500,
+              temperature: 0.1,
+            },
+          };
+
+    const upstream = await fetchImpl(resolved.endpoint, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': apiKey,
-      },
-      body: JSON.stringify({
-        model: modelUsed,
-        input: prompt,
-        store: false,
-        response_mime_type: 'application/json',
-        generation_config: {
-          max_output_tokens: 1500,
-          temperature: 0.1,
-        },
-      }),
-      signal: AbortSignal.timeout(GEMINI_TIMEOUT_MS),
+      headers,
+      body: JSON.stringify(requestPayload),
+      signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
     });
 
     if (upstream.status === 429) {
@@ -135,7 +211,7 @@ export async function handleAnalyzeHybridRequest(
     const payload: HybridRelayResponse = {
       ok: true,
       claims,
-      modelUsed,
+      modelUsed: resolved.modelUsed,
       latencyMs: Date.now() - startedAt,
     };
 

@@ -1,4 +1,4 @@
-import { defineConfig, type Connect } from 'vite';
+import { defineConfig, loadEnv, type Connect } from 'vite';
 import react from '@vitejs/plugin-react';
 import {
   extractTokenFromUrl,
@@ -104,21 +104,27 @@ function getLocalDevStore(): () => CardStoreAdapter {
   return () => (isBlobStoreConfigured() ? resolveConfiguredCardStore() : memStore);
 }
 
-export default defineConfig({
-  plugins: [
-    react(),
-    {
-      name: 'briefready-api-dev',
-      configureServer(server) {
-        attachApiMiddleware(server.middlewares, getLocalDevStore());
+export default defineConfig(({ mode }) => {
+  const localEnv = loadEnv(mode, process.cwd(), '');
+  for (const [k, v] of Object.entries(localEnv)) {
+    if (!process.env[k] && v) process.env[k] = v;
+  }
+  return {
+    plugins: [
+      react(),
+      {
+        name: 'briefready-api-dev',
+        configureServer(server) {
+          attachApiMiddleware(server.middlewares, getLocalDevStore());
+        },
+        configurePreviewServer(server) {
+          attachApiMiddleware(server.middlewares, getLocalDevStore());
+        },
       },
-      configurePreviewServer(server) {
-        attachApiMiddleware(server.middlewares, getLocalDevStore());
-      },
+    ],
+    test: {
+      environment: 'node',
+      include: ['tests/**/*.test.ts'],
     },
-  ],
-  test: {
-    environment: 'node',
-    include: ['tests/**/*.test.ts'],
-  },
+  };
 });

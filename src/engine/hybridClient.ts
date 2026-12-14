@@ -20,6 +20,7 @@ import type {
 import {
   buildHybridExtractionPrompt,
   extractClaimsFromApiResponse,
+  resolveGroqModel,
 } from '../../api/_lib/hybridPrompt';
 
 export interface HybridConfig {
@@ -38,6 +39,7 @@ export interface HybridAnalysisOutcome {
 
 const KEYLESS_HYBRID_ENDPOINT = '/api/analyze-hybrid';
 const DIRECT_GEMINI_ENDPOINT = 'https://generativelanguage.googleapis.com/v1/interactions';
+const DIRECT_GROQ_ENDPOINT = 'https://api.groq.com/openai/v1/chat/completions';
 const MAX_CACHE_ENTRIES = 20;
 const claimResponseCache = new Map<string, HybridCandidateClaim[]>();
 
@@ -176,13 +178,16 @@ export async function analyzeWithHybridCascadeDetailed(
 
   const proxyUrl = config.proxyUrl?.trim() ?? '';
   const userApiKey = config.apiKey?.trim() ?? '';
+  const isUserGroqKey = userApiKey.startsWith('gsk_');
   const endpoint = proxyUrl
     ? proxyUrl
     : userApiKey
-      ? DIRECT_GEMINI_ENDPOINT
+      ? isUserGroqKey
+        ? DIRECT_GROQ_ENDPOINT
+        : DIRECT_GEMINI_ENDPOINT
       : KEYLESS_HYBRID_ENDPOINT;
 
-  const model = config.model ?? 'gemini-4-hydrogen';
+  const model = config.model ?? 'balanced';
   const { redactedText, redactions } = redactLocalPii(baseResult.rawRequest);
   const cacheKey = `${endpoint}|${baseResult.domain}|${model}|${redactedText}`;
 
@@ -207,9 +212,12 @@ export async function analyzeWithHybridCascadeDetailed(
 
   try {
     const isDirectGemini = endpoint === DIRECT_GEMINI_ENDPOINT && Boolean(userApiKey);
+    const isDirectGroq = endpoint === DIRECT_GROQ_ENDPOINT && Boolean(userApiKey);
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
     if (isDirectGemini) {
       headers['x-goog-api-key'] = userApiKey;
+    } else if (isDirectGroq) {
+      headers.Authorization = `Bearer ${userApiKey}`;
     }
 
     const body = isDirectGemini
@@ -219,11 +227,26 @@ export async function analyzeWithHybridCascadeDetailed(
           store: false,
           response_mime_type: 'application/json',
         })
-      : JSON.stringify({
-          text: redactedText,
-          domain: baseResult.domain,
-          model,
-        });
+      : isDirectGroq
+        ? JSON.stringify({
+            model: resolveGroqModel(model),
+            messages: [
+              {
+                role: 'system',
+                content:
+                  'Return strict JSON with a "claims" array. Never invent unquoted facts or alter quoted spans.',
+              },
+              { role: 'user', content: buildHybridExtractionPrompt(redactedText, baseResult.domain) },
+            ],
+            response_format: { type: 'json_object' },
+            temperature: 0.1,
+            max_tokens: 1500,
+          })
+        : JSON.stringify({
+            text: redactedText,
+            domain: baseResult.domain,
+            model,
+          });
 
     const resp = await fetchImpl(endpoint, {
       method: 'POST',

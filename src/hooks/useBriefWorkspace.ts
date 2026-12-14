@@ -317,7 +317,7 @@ export function useBriefWorkspace() {
 
   const [hybridConfig, setHybridConfig] = useState<HybridConfig>({
     enabled: false,
-    model: 'gemini-4-hydrogen',
+    model: 'balanced',
   });
   const [webhookUrl, setWebhookUrl] = useState<string>(initial.webhookUrl ?? '');
 

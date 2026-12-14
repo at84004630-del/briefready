@@ -11,6 +11,11 @@ import type {
 export type WebhookProvider = 'slack' | 'zapier' | 'n8n' | 'discord' | 'linear' | 'generic';
 
 export type HybridRelayModel =
+  | 'balanced'
+  | 'complex'
+  | 'fast'
+  | 'llama-3.3-70b-versatile'
+  | 'llama-3.1-8b-instant'
   | 'gemini-4-hydrogen'
   | 'gemini-4-argon'
   | 'gemini-3.5-flash-lite';

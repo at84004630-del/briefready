@@ -99,7 +99,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
   const [aiEnabled, setAiEnabled] = useState<boolean>(hybridConfig.enabled);
   const [proxyUrl, setProxyUrl] = useState<string>(hybridConfig.proxyUrl ?? '');
   const [apiKey, setApiKey] = useState<string>(hybridConfig.apiKey ?? '');
-  const [model, setModel] = useState<HybridConfig['model']>(hybridConfig.model ?? 'gemini-4-hydrogen');
+  const [model, setModel] = useState<HybridConfig['model']>(hybridConfig.model ?? 'balanced');
   const [outWebhook, setOutWebhook] = useState<string>(webhookUrl);
   const [whAuthToken, setWhAuthToken] = useState<string>(webhookAuthToken);
   const [whLinearTeam, setWhLinearTeam] = useState<string>(linearTeamId);
@@ -115,7 +115,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
       setAiEnabled(hybridConfig.enabled);
       setProxyUrl(hybridConfig.proxyUrl ?? '');
       setApiKey(hybridConfig.apiKey ?? '');
-      setModel(hybridConfig.model ?? 'gemini-4-hydrogen');
+      setModel(hybridConfig.model ?? 'balanced');
       setOutWebhook(webhookUrl);
       setWhAuthToken(webhookAuthToken);
       setWhLinearTeam(linearTeamId);
@@ -342,7 +342,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
                 <div className="doc-block-head">
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', fontWeight: 700, fontSize: '0.86rem' }}>
                     <Sparkles size={15} color="var(--cobalt)" />
-                    Keyless Gemini AI + Quote Gate
+                    Keyless Hosted AI + Quote Gate
                   </span>
                   <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.8rem', fontWeight: 700, cursor: 'pointer' }}>
                     <input
@@ -355,7 +355,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
                   </label>
                 </div>
                 <p style={{ margin: '0.2rem 0 0.65rem', fontSize: '0.79rem', color: 'var(--ink-secondary)' }}>
-                  No API key needed—uses BriefReady&rsquo;s rate-limited relay (<code>/api/analyze-hybrid</code>). Emails, phones, and secrets stay masked locally (<code>[EMAIL_1]</code>, <code>[PHONE_1]</code>, <code>[SECRET_1]</code>), and every AI claim without a verbatim client quote is automatically rejected.
+                  No API key needed—uses BriefReady&rsquo;s rate-limited Groq/Gemini relay (<code>/api/analyze-hybrid</code>). Emails, phones, and secrets stay masked locally (<code>[EMAIL_1]</code>, <code>[PHONE_1]</code>, <code>[SECRET_1]</code>), and every AI claim without a verbatim client quote is automatically rejected.
                 </p>
 
                 {piiPreview.redactions.length > 0 && (
@@ -378,9 +378,9 @@ export const ImportModal: React.FC<ImportModalProps> = ({
                     className="field-input"
                     style={{ width: '100%' }}
                   >
-                    <option value="gemini-4-hydrogen">gemini-4-hydrogen (Balanced)</option>
-                    <option value="gemini-4-argon">gemini-4-argon (Complex RFPs)</option>
-                    <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (Fast)</option>
+                    <option value="balanced">Balanced (Llama 3.3 70B — Default)</option>
+                    <option value="complex">Deep Reasoning (Complex RFPs)</option>
+                    <option value="fast">Fast (Llama 3.1 8B Instant)</option>
                   </select>
                 </div>
 
