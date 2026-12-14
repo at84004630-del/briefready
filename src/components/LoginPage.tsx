@@ -316,7 +316,9 @@ export const LoginPage: React.FC<LoginPageProps> = ({
             <div className="auth-card-head">
               <h2 className="auth-card-title">Welcome to BriefReady</h2>
               <p className="auth-card-sub">
-                Sign in with Google or use the Demo Account below to enter immediately.
+                {googleClientId
+                  ? 'Sign in with Google or use the Demo Account below to enter immediately.'
+                  : 'Sign in with email below or enter the Demo Studio in 1 click.'}
               </p>
             </div>
 
@@ -327,10 +329,10 @@ export const LoginPage: React.FC<LoginPageProps> = ({
               </div>
             )}
 
-            {/* Google Authentication Slot */}
-            <div className="auth-google-wrap">
-              {googleClientId ? (
-                <>
+            {/* Google Authentication Slot (shown automatically when GOOGLE_CLIENT_ID is configured) */}
+            {googleClientId && (
+              <>
+                <div className="auth-google-wrap">
                   <div
                     ref={googleBtnHostRef}
                     className="auth-gis-host"
@@ -349,23 +351,13 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                       <span>Continue with Google</span>
                     </button>
                   )}
-                </>
-              ) : (
-                <button
-                  type="button"
-                  className="auth-google-btn is-unconfigured"
-                  disabled
-                  title="Add GOOGLE_CLIENT_ID in Vercel Project Settings to activate Google OAuth Sign-In"
-                >
-                  <GoogleColorMark />
-                  <span>Google Sign-In · Requires GOOGLE_CLIENT_ID env var</span>
-                </button>
-              )}
-            </div>
+                </div>
 
-            <div className="auth-divider" aria-hidden="true">
-              <span>or sign in with email</span>
-            </div>
+                <div className="auth-divider" aria-hidden="true">
+                  <span>or sign in with email</span>
+                </div>
+              </>
+            )}
 
             {/* Email & Password Form */}
             <form className="auth-form" onSubmit={handleSubmit} noValidate>
