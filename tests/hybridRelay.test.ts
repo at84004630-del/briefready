@@ -278,16 +278,16 @@ describe('Keyless Hybrid AI Relay & Quote Gate (/api/analyze-hybrid)', () => {
     expect(unconfigured.result.engineMode).toBe('deterministic');
   });
 
-  it('routes GROQ_API_KEY requests to Groq Chat Completions, maps balanced/fast models, and parses choices JSON', async () => {
+  it('routes GROQ_API_KEY requests to Groq Chat Completions, maps balanced/complex models, and parses choices JSON', async () => {
     let seenEndpoint = '';
     let seenAuth = '';
     let seenBody: Record<string, unknown> = {};
 
-    const resFast = await handleAnalyzeHybridRequest(
+    const resBalanced = await handleAnalyzeHybridRequest(
       makeHybridReq({
         text: 'Build an onboarding portal with audit trails and Stripe billing before August 15.',
         domain: 'saas',
-        model: 'fast',
+        model: 'balanced',
       }),
       {
         groqApiKey: 'gsk_unit_test_dummy_key',
@@ -323,36 +323,36 @@ describe('Keyless Hybrid AI Relay & Quote Gate (/api/analyze-hybrid)', () => {
       }
     );
 
-    expect(resFast.status).toBe(200);
+    expect(resBalanced.status).toBe(200);
     expect(seenEndpoint).toBe('https://api.groq.com/openai/v1/chat/completions');
     expect(seenAuth).toBe('Bearer gsk_unit_test_dummy_key');
-    expect(seenBody.model).toBe('llama-3.1-8b-instant');
+    expect(seenBody.model).toBe('openai/gpt-oss-20b');
     expect(seenBody.response_format).toEqual({ type: 'json_object' });
-    const fastJson = await resFast.json();
-    expect(fastJson.modelUsed).toBe('llama-3.1-8b-instant');
-    expect(fastJson.claims).toHaveLength(1);
-    expect(fastJson.claims[0].exact_verbatim_quote).toBe('audit trails');
+    const balJson = await resBalanced.json();
+    expect(balJson.modelUsed).toBe('openai/gpt-oss-20b');
+    expect(balJson.claims).toHaveLength(1);
+    expect(balJson.claims[0].exact_verbatim_quote).toBe('audit trails');
 
-    const resBalanced = await handleAnalyzeHybridRequest(
+    const resComplex = await handleAnalyzeHybridRequest(
       makeHybridReq({
         text: 'Need a Shopify storefront redesign before October 1.',
         domain: 'ecommerce',
-        model: 'balanced',
+        model: 'complex',
       }),
       {
         groqApiKey: 'gsk_unit_test_dummy_key',
         rateLimiter: createRateLimiter({ limit: 5, windowMs: 60_000 }),
         fetchImpl: async (_url, init) => {
           const parsed = JSON.parse(String(init?.body ?? '{}'));
-          expect(parsed.model).toBe('llama-3.3-70b-versatile');
+          expect(parsed.model).toBe('openai/gpt-oss-120b');
           return new Response(JSON.stringify({ choices: [{ message: { content: '{"claims":[]}' } }] }), {
             status: 200,
           });
         },
       }
     );
-    expect(resBalanced.status).toBe(200);
-    const balJson = await resBalanced.json();
-    expect(balJson.modelUsed).toBe('llama-3.3-70b-versatile');
+    expect(resComplex.status).toBe(200);
+    const complexJson = await resComplex.json();
+    expect(complexJson.modelUsed).toBe('openai/gpt-oss-120b');
   });
 });

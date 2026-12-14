@@ -378,9 +378,9 @@ export const ImportModal: React.FC<ImportModalProps> = ({
                     className="field-input"
                     style={{ width: '100%' }}
                   >
-                    <option value="balanced">Balanced (Llama 3.3 70B — Default)</option>
-                    <option value="complex">Deep Reasoning (Complex RFPs)</option>
-                    <option value="fast">Fast (Llama 3.1 8B Instant)</option>
+                    <option value="balanced">Balanced (GPT-OSS 20B — Default)</option>
+                    <option value="complex">Deep Reasoning (GPT-OSS 120B)</option>
+                    <option value="fast">Fast (GPT-OSS 20B)</option>
                   </select>
                 </div>
 

@@ -17,6 +17,9 @@ export const VALID_HYBRID_MODELS = new Set<HybridRelayModel>([
   'balanced',
   'complex',
   'fast',
+  'openai/gpt-oss-20b',
+  'openai/gpt-oss-120b',
+  'qwen/qwen3.8-27b',
   'llama-3.3-70b-versatile',
   'llama-3.1-8b-instant',
   'gemini-4-hydrogen',
@@ -27,13 +30,16 @@ export const VALID_HYBRID_MODELS = new Set<HybridRelayModel>([
 /** Maps friendly UI presets or explicit model IDs to active Groq production model identifiers. */
 export function resolveGroqModel(requestedModel?: string): string {
   if (
-    requestedModel === 'fast' ||
-    requestedModel === 'gemini-3.5-flash-lite' ||
-    requestedModel === 'llama-3.1-8b-instant'
+    requestedModel === 'complex' ||
+    requestedModel === 'gemini-4-argon' ||
+    requestedModel === 'openai/gpt-oss-120b'
   ) {
-    return 'llama-3.1-8b-instant';
+    return 'openai/gpt-oss-120b';
   }
-  return 'llama-3.3-70b-versatile';
+  if (requestedModel === 'qwen/qwen3.8-27b') {
+    return 'qwen/qwen3.8-27b';
+  }
+  return 'openai/gpt-oss-20b';
 }
 
 export const VALID_DOMAINS = new Set<DomainPackKey>([
