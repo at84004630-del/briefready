@@ -188,8 +188,10 @@ select {
 
 .topbar-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.45rem;
+  max-width: 100%;
 }
 
 /* Calm Hero Intro */
