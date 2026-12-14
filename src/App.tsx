@@ -6,6 +6,7 @@ import {
   Eraser,
   FileCheck2,
   FolderOpen,
+  Pencil,
   Play,
   Send,
   Settings2,
@@ -46,6 +47,7 @@ export function App() {
   const ws = useBriefWorkspace();
   const [isDragOver, setIsDragOver] = useState(false);
   const [draftInput, setDraftInput] = useState('');
+  const [editingRequest, setEditingRequest] = useState(false);
   const snapshotInputRef = useRef<HTMLInputElement>(null);
 
   const handleQuickSnapshotPick = async (e: ChangeEvent<HTMLInputElement>) => {
@@ -182,7 +184,7 @@ export function App() {
                 className="btn btn-sm btn-cobalt"
                 onClick={() => ws.setDecisionCardOpen(true)}
               >
-                <Send size={13} /> 60s Client Card
+                <Send size={13} /> 60s Client Sign-Off
               </button>
             )}
           </div>
@@ -238,7 +240,7 @@ export function App() {
                 className="spotlight-textarea"
                 value={draftInput}
                 onChange={(e) => setDraftInput(e.target.value)}
-                placeholder="Paste any client request here (e.g. 'Hi, we need a 5-page clinic site by April 18 under $4,500, no blog...') — or drop .eml, .pdf, or .briefready.json..."
+                placeholder="Paste any client request here (e.g. 'Hi, we need a 5-page clinic site by April 18 under $4,500, no blog...') — or drop a file (.eml, .pdf, .docx, saved project)..."
               />
 
               <div className="spotlight-cta-row">
@@ -256,7 +258,7 @@ export function App() {
                     className="text-link-btn"
                     onClick={() => snapshotInputRef.current?.click()}
                   >
-                    <FolderOpen size={13} /> Load Snapshot
+                    <FolderOpen size={13} /> Open Saved Project
                   </button>
                   <span style={{ fontSize: '0.74rem', color: 'var(--ink-muted)', display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
                     <ShieldCheck size={12} color="var(--emerald)" /> Private in browser
@@ -317,7 +319,10 @@ export function App() {
                     key={s.id}
                     type="button"
                     className={`sample-pill ${activeSampleId === s.id ? 'active' : ''}`}
-                    onClick={() => ws.handleSelectSample(s.id)}
+                    onClick={() => {
+                      setEditingRequest(false);
+                      ws.handleSelectSample(s.id);
+                    }}
                   >
                     {SHORT_SAMPLE_LABELS[s.id] ?? s.label}
                   </button>
@@ -325,7 +330,9 @@ export function App() {
               </div>
 
               <div className="readiness-pill" title="Key project decisions settled">
-                <span>{computedReadinessPct}% clear</span>
+                <span>
+                  {settledDecisionsCount} of {totalDecisionsCount} settled
+                </span>
                 <div className="meter-track">
                   <div
                     className="meter-fill"
@@ -349,7 +356,15 @@ export function App() {
                       <span className="badge badge-cobalt">{CHANNEL_LABELS[ws.sourceChannel]}</span>
                     )}
                   </h2>
-                  <div style={{ display: 'flex', gap: '0.25rem' }}>
+                  <div style={{ display: 'flex', gap: '0.25rem', flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      className="text-link-btn"
+                      aria-expanded={editingRequest}
+                      onClick={() => setEditingRequest((v) => !v)}
+                    >
+                      <Pencil size={12} /> {editingRequest ? 'Done Editing' : 'Edit Text'}
+                    </button>
                     <button
                       type="button"
                       className="text-link-btn"
@@ -362,6 +377,7 @@ export function App() {
                       className="text-link-btn"
                       onClick={() => {
                         setDraftInput('');
+                        setEditingRequest(false);
                         ws.handleClearRequest();
                       }}
                     >
@@ -371,16 +387,20 @@ export function App() {
                 </div>
 
                 <div className="sheet-body">
-                  <label htmlFor="raw-request-input" className="visually-hidden">
-                    Client project request
-                  </label>
-                  <textarea
-                    id="raw-request-input"
-                    className="request-textarea"
-                    value={ws.rawRequest}
-                    onChange={(e) => ws.setRawRequest(e.target.value)}
-                    placeholder="Paste a client request here..."
-                  />
+                  {editingRequest && (
+                    <>
+                      <label htmlFor="raw-request-input" className="visually-hidden">
+                        Client project request
+                      </label>
+                      <textarea
+                        id="raw-request-input"
+                        className="request-textarea"
+                        value={ws.rawRequest}
+                        onChange={(e) => ws.setRawRequest(e.target.value)}
+                        placeholder="Paste or edit the client request here..."
+                      />
+                    </>
+                  )}
 
                   {(ws.analysis.envelope?.strippedNotes.length ||
                     ws.sourceMeta.sender ||
@@ -398,23 +418,24 @@ export function App() {
                     </div>
                   )}
 
-                  <div className="input-footer">
-                    <span>
-                      {wordCount} word{wordCount === 1 ? '' : 's'} · Drop .eml / .pdf / .briefready.json
-                    </span>
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.28rem' }}>
-                      <ShieldCheck size={12} color="var(--emerald)" />{' '}
-                      {ws.hybridConfig.enabled ? 'AI + Quote Guard' : 'Private in browser'}
-                    </span>
-                  </div>
-
                   <VerbatimViewer
                     rawRequest={ws.analysis.rawRequest}
                     spans={ws.highlightSpans}
                     activeCitationQuote={ws.activeCitationQuote}
                     activeSpanId={ws.activeSpanId}
+                    isPrimary={!editingRequest}
                     onSelectSpan={ws.handleSelectSpan}
                   />
+
+                  <div className="input-footer" style={{ marginTop: '0.6rem', marginBottom: 0 }}>
+                    <span>
+                      {wordCount} word{wordCount === 1 ? '' : 's'} · Drop .eml, .pdf, .docx, or backup file
+                    </span>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.28rem' }}>
+                      <ShieldCheck size={12} color="var(--emerald)" />{' '}
+                      {ws.hybridConfig.enabled ? 'AI + Word Check' : 'Private in browser'}
+                    </span>
+                  </div>
                 </div>
               </div>
 
@@ -600,6 +621,7 @@ export function App() {
       </footer>
 
       <ImportModal
+        key={ws.importModalTab}
         open={ws.importModalOpen}
         initialTab={ws.importModalTab}
         hybridConfig={ws.hybridConfig}

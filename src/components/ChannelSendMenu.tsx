@@ -76,7 +76,7 @@ export const ChannelSendMenu: React.FC<ChannelSendMenuProps> = ({
         >
           {openTbcCount > 0 && (
             <div className="send-menu-note">
-              {openTbcCount} unsettled {openTbcCount === 1 ? 'item remains' : 'items remain'} marked TBC
+              {openTbcCount} unsettled {openTbcCount === 1 ? 'item still needs confirmation' : 'items still need confirmation'}
             </div>
           )}
 

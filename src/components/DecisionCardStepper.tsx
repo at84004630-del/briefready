@@ -196,7 +196,7 @@ export const DecisionCardStepper: React.FC<DecisionCardStepperProps> = ({
 
                   {activeQuestion.triggeredByQuote && (
                     <div style={{ fontSize: '0.78rem', color: 'var(--amber-text)', marginTop: '0.28rem' }}>
-                      Triggered by your phrase: &ldquo;{activeQuestion.triggeredByQuote}&rdquo;
+                      Based on their message: &ldquo;{activeQuestion.triggeredByQuote}&rdquo;
                     </div>
                   )}
 
@@ -276,7 +276,7 @@ export const DecisionCardStepper: React.FC<DecisionCardStepperProps> = ({
                   </div>
 
                   <div style={{ fontSize: '0.73rem', color: 'var(--ink-muted)', marginTop: '0.5rem' }}>
-                    Scope boundary: {activeQuestion.scopeDisclaimer}
+                    What this decides: {activeQuestion.scopeDisclaimer}
                   </div>
                 </div>
               );
@@ -322,7 +322,7 @@ export const DecisionCardStepper: React.FC<DecisionCardStepperProps> = ({
                             {idx + 1}. {q.topic}
                           </button>
                           <span style={{ color: val ? 'var(--emerald)' : 'var(--slate-text)', fontStyle: val ? 'normal' : 'italic', textAlign: 'right' }}>
-                            {val || 'Skipped (Keep TBC)'}
+                            {val || 'Decide later'}
                           </span>
                         </div>
                       );
@@ -348,7 +348,7 @@ export const DecisionCardStepper: React.FC<DecisionCardStepperProps> = ({
                   htmlFor="client-respondent-name"
                   style={{ fontSize: '0.8rem', fontWeight: 700, display: 'block', marginBottom: '0.32rem', color: 'var(--emerald)' }}
                 >
-                  Your Name (Required to Lock Brief v1 Baseline)
+                  Your Name (Required to Confirm Agreement)
                 </label>
                 <input
                   id="client-respondent-name"
@@ -400,7 +400,7 @@ export const DecisionCardStepper: React.FC<DecisionCardStepperProps> = ({
                   className="btn btn-sm btn-ghost"
                   onClick={() => setCurrentStep((prev) => Math.min(totalSteps, prev + 1))}
                 >
-                  Skip (Keep TBC)
+                  Decide Later
                 </button>
                 <button
                   type="button"

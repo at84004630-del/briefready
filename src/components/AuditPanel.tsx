@@ -33,12 +33,12 @@ import type { HybridRunStatus } from '../shared/relayTypes';
 const CATEGORY_LABELS: Record<FindingCategory, string> = {
   Deliverable: 'Deliverable',
   Feature: 'Feature',
-  Constraint: 'Constraint',
+  Constraint: 'Preference / Limit',
   Timeline: 'Timeline',
-  Responsibility: 'Responsibility',
+  Responsibility: 'Who Does What',
   AudienceGoal: 'Audience & Goal',
-  Decision: 'Decision',
-  Exclusion: 'Exclusion',
+  Decision: 'Missing Detail',
+  Exclusion: 'Left Out',
 };
 
 interface AuditPanelProps {
@@ -109,6 +109,7 @@ export const AuditPanel: React.FC<AuditPanelProps> = ({
   const [showPolishDrawer, setShowPolishDrawer] = useState(false);
   const [showQuestionsDrawer, setShowQuestionsDrawer] = useState(false);
   const [expandedGapId, setExpandedGapId] = useState<string | null>(null);
+  const [customAnswerText, setCustomAnswerText] = useState<string>('');
 
   const sortedFindings = findings
     .slice()
@@ -160,7 +161,7 @@ export const AuditPanel: React.FC<AuditPanelProps> = ({
       return (
         <span className="status-label" style={{ color: 'var(--cobalt)' }}>
           <span className="status-dot" style={{ background: 'var(--cobalt)' }} />
-          Builder Draft
+          Your Draft
         </span>
       );
     }
@@ -176,7 +177,7 @@ export const AuditPanel: React.FC<AuditPanelProps> = ({
       return (
         <span className="status-label" style={{ color: 'var(--amber-text)' }}>
           <span className="status-dot" style={{ background: '#d97706' }} />
-          Vague
+          Unclear
         </span>
       );
     }
@@ -184,7 +185,7 @@ export const AuditPanel: React.FC<AuditPanelProps> = ({
       return (
         <span className="status-label" style={{ color: 'var(--slate-text)' }}>
           <span className="status-dot" style={{ background: '#64748b' }} />
-          Not Wanted
+          Excluded
         </span>
       );
     }
@@ -280,51 +281,90 @@ export const AuditPanel: React.FC<AuditPanelProps> = ({
                 type="button"
                 className={`inline-chip ${isExpanded || resolution ? 'active' : ''}`}
                 aria-expanded={isExpanded}
-                onClick={() => setExpandedGapId(isExpanded ? null : f.id)}
+                onClick={() => {
+                  if (isExpanded) {
+                    setExpandedGapId(null);
+                  } else {
+                    setExpandedGapId(f.id);
+                    setCustomAnswerText(resolution?.value ?? '');
+                  }
+                }}
               >
                 <SlidersHorizontal size={10} style={{ marginRight: 4, verticalAlign: 'middle' }} />
-                {isExpanded ? 'Hide options' : resolution ? 'Change draft' : 'Quick resolve'}
+                {isExpanded ? 'Hide options' : resolution ? 'Edit answer' : 'Quick answer'}
               </button>
             </div>
           )}
         </div>
 
         {isOpenGap && decKey && isExpanded && (
-          <div className="inline-resolve-row" style={{ marginTop: '0.55rem' }}>
-            {presetOptions.slice(0, 3).map((opt) => {
-              const isSelected = resolution?.value === opt.value;
-              return (
-                <button
-                  key={opt.label}
-                  type="button"
-                  className={`inline-chip ${isSelected ? 'active' : ''}`}
-                  onClick={() =>
-                    isSelected
-                      ? onClearInline(decKey)
-                      : onResolveInline(decKey, opt.label, opt.value)
-                  }
-                >
-                  {isSelected && <Check size={10} style={{ marginRight: 3, verticalAlign: 'middle' }} />}
-                  {opt.label}
-                </button>
-              );
-            })}
+          <div style={{ marginTop: '0.55rem', display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+            <div className="inline-resolve-row">
+              {presetOptions.slice(0, 3).map((opt) => {
+                const isSelected = resolution?.value === opt.value;
+                return (
+                  <button
+                    key={opt.label}
+                    type="button"
+                    className={`inline-chip ${isSelected ? 'active' : ''}`}
+                    onClick={() =>
+                      isSelected
+                        ? onClearInline(decKey)
+                        : onResolveInline(decKey, opt.label, opt.value)
+                    }
+                  >
+                    {isSelected && <Check size={10} style={{ marginRight: 3, verticalAlign: 'middle' }} />}
+                    {opt.label}
+                  </button>
+                );
+              })}
 
-            {matchingQ && (
+              {matchingQ && (
+                <button
+                  type="button"
+                  className={`inline-chip ${matchingQ.included ? 'active' : ''}`}
+                  style={
+                    matchingQ.included
+                      ? { background: 'var(--emerald)', borderColor: 'var(--emerald)', color: '#fff' }
+                      : undefined
+                  }
+                  onClick={() => onToggleQuestion(decKey)}
+                >
+                  <Mail size={10} style={{ marginRight: 4, verticalAlign: 'middle' }} />
+                  {matchingQ.included ? 'In email ✓' : '+ Add to email'}
+                </button>
+              )}
+            </div>
+            <div style={{ display: 'flex', gap: '0.35rem', alignItems: 'center' }}>
+              <input
+                type="text"
+                className="field-input"
+                aria-label={`Custom answer for ${decKey}`}
+                placeholder="Or type your own answer..."
+                value={customAnswerText}
+                onChange={(e) => setCustomAnswerText(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && customAnswerText.trim()) {
+                    e.preventDefault();
+                    const v = customAnswerText.trim();
+                    onResolveInline(decKey, v.slice(0, 28), v);
+                  }
+                }}
+                style={{ flex: 1, fontSize: '0.78rem', padding: '0.28rem 0.65rem' }}
+              />
               <button
                 type="button"
-                className={`inline-chip ${matchingQ.included ? 'active' : ''}`}
-                style={
-                  matchingQ.included
-                    ? { background: 'var(--emerald)', borderColor: 'var(--emerald)', color: '#fff' }
-                    : undefined
-                }
-                onClick={() => onToggleQuestion(decKey)}
+                className="btn btn-sm btn-emerald"
+                disabled={!customAnswerText.trim()}
+                onClick={() => {
+                  const v = customAnswerText.trim();
+                  if (!v) return;
+                  onResolveInline(decKey, v.slice(0, 28), v);
+                }}
               >
-                <Mail size={10} style={{ marginRight: 4, verticalAlign: 'middle' }} />
-                {matchingQ.included ? 'In client email ✓' : '+ Add to email'}
+                Save
               </button>
-            )}
+            </div>
           </div>
         )}
       </article>
@@ -342,7 +382,8 @@ export const AuditPanel: React.FC<AuditPanelProps> = ({
             </div>
             {remainingUnresolved > 0 && (
               <p style={{ margin: '0.28rem 0 0', fontSize: '0.78rem', color: 'var(--ink-secondary)' }}>
-                Range: <strong>{ambiguitySpread.minimalInterpretation.toLowerCase()}</strong> vs{' '}
+                Without answers, this could mean anything from{' '}
+                <strong>{ambiguitySpread.minimalInterpretation.toLowerCase()}</strong> up to{' '}
                 <strong>{ambiguitySpread.maximalInterpretation.toLowerCase()}</strong>.
               </p>
             )}
@@ -361,7 +402,7 @@ export const AuditPanel: React.FC<AuditPanelProps> = ({
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
             {remainingUnresolved > 0 ? (
               <button type="button" className="btn btn-sm btn-cobalt" onClick={onOpenDecisionCard}>
-                <Send size={12} /> Resolve in 60s Card
+                <Send size={12} /> 60s Client Sign-Off
               </button>
             ) : (
               <button type="button" className="btn btn-sm btn-emerald" onClick={onGoToBrief}>
@@ -410,7 +451,7 @@ export const AuditPanel: React.FC<AuditPanelProps> = ({
               className={`filter-pill ${filter === 'NotWanted' ? 'active' : ''}`}
               onClick={() => setFilter('NotWanted')}
             >
-              Not Wanted ({excludedFindings.length})
+              Excluded ({excludedFindings.length})
             </button>
           )}
         </div>
@@ -478,7 +519,7 @@ export const AuditPanel: React.FC<AuditPanelProps> = ({
             aria-expanded={showMatrix}
             onClick={() => setShowMatrix((v) => !v)}
           >
-            {settledCount}/9 Checks {showMatrix ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+            Checklist ({settledCount}/{decisions.length}) {showMatrix ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
           </button>
         </div>
       </div>
@@ -527,7 +568,7 @@ export const AuditPanel: React.FC<AuditPanelProps> = ({
             className="confirmed-drawer-btn"
             onClick={() => setShowPolishDrawer((v) => !v)}
           >
-            <span>Optional Clarity Notes ({polishFindings.length} style/UX phrases)</span>
+            <span>Wording to Pin Down ({polishFindings.length} vague words)</span>
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
               {showPolishDrawer ? 'Hide' : 'Show'}
               {showPolishDrawer ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
@@ -550,8 +591,8 @@ export const AuditPanel: React.FC<AuditPanelProps> = ({
             onClick={() => setShowVerifiedDrawer((v) => !v)}
           >
             <span>
-              Confirmed facts ({confirmedFindings.length})
-              {excludedFindings.length > 0 ? ` & Not Wanted (${excludedFindings.length})` : ''}
+              Already Clear ({confirmedFindings.length})
+              {excludedFindings.length > 0 ? ` & Excluded (${excludedFindings.length})` : ''}
             </span>
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
               {showVerifiedDrawer ? 'Hide' : 'Show'}

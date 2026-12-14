@@ -124,7 +124,7 @@ export const QuestionsPanel: React.FC<QuestionsPanelProps> = ({
             className="text-link-btn"
             onClick={() => onChange(questions.map((q) => ({ ...q, included: q.priority === 'P1' })))}
           >
-            Must Ask only
+            Critical only
           </button>
           <button
             type="button"

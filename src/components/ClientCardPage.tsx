@@ -154,11 +154,11 @@ export const ClientCardPage: React.FC<ClientCardPageProps> = ({ token }) => {
             <div className="dialog-head">
               <div>
                 <span className="badge badge-confirmed" style={{ marginBottom: '0.35rem' }}>
-                  <Lock size={11} /> Scope Baseline v1 Locked
+                  <Lock size={11} /> Project Plan Approved
                 </span>
                 <h1 className="dialog-title">{card.briefTitle}</h1>
                 <div style={{ fontSize: '0.8rem', color: 'var(--ink-muted)' }}>
-                  Auditable baseline confirmation recorded on{' '}
+                  Confirmation recorded on{' '}
                   {new Date(card.submission.submittedAt).toLocaleString()}
                 </div>
               </div>
@@ -179,7 +179,7 @@ export const ClientCardPage: React.FC<ClientCardPageProps> = ({ token }) => {
                   Signed off by {card.submission.respondentName}
                 </div>
                 <div style={{ fontSize: '0.8rem', color: 'var(--ink-secondary)', marginTop: '0.2rem' }}>
-                  Your selections have synced back to lock Baseline v1. You can close this window safely.
+                  Your answers have been added to the agreed project plan. You can close this page now.
                 </div>
               </div>
 
@@ -219,7 +219,7 @@ export const ClientCardPage: React.FC<ClientCardPageProps> = ({ token }) => {
               {card.exclusions.length > 0 && (
                 <div className="doc-block" style={{ marginBottom: 0 }}>
                   <div className="doc-block-head">
-                    <span className="doc-label">Explicitly Out of Scope in v1</span>
+                    <span className="doc-label">Not Included in Plan</span>
                     <span className="badge badge-tbc">{card.exclusions.length} excluded</span>
                   </div>
                   <div style={{ fontSize: '0.81rem', color: 'var(--ink-secondary)' }}>
@@ -234,7 +234,7 @@ export const ClientCardPage: React.FC<ClientCardPageProps> = ({ token }) => {
             <div className="dialog-head">
               <div>
                 <span className="badge badge-cobalt" style={{ marginBottom: '0.3rem' }}>
-                  60-Second Client Decision Card
+                  60-Second Client Sign-Off
                 </span>
                 <h1 className="dialog-title">{card.briefTitle}</h1>
                 <div style={{ fontSize: '0.8rem', color: 'var(--ink-muted)' }}>
@@ -254,7 +254,7 @@ export const ClientCardPage: React.FC<ClientCardPageProps> = ({ token }) => {
                   color: 'var(--ink-secondary)',
                 }}
               >
-                <strong>Agreed out of v1 scope:</strong> {card.exclusions.join(' · ')}
+                <strong>Not included in agreed plan:</strong> {card.exclusions.join(' · ')}
               </div>
             )}
 
@@ -264,7 +264,7 @@ export const ClientCardPage: React.FC<ClientCardPageProps> = ({ token }) => {
               active
               resetToken={card.token}
               isSubmitting={isSubmitting}
-              submitLabel="Confirm & Lock Scope v1"
+              submitLabel="Confirm & Approve Plan"
               submitError={submitError}
               onSubmit={handleSubmitSignOff}
             />

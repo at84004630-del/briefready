@@ -148,8 +148,8 @@ export const ScopeCreepPanel: React.FC<ScopeCreepPanelProps> = ({
           }}
         >
           {hasRequest
-            ? 'Save your finalized Step 1 brief as the agreed plan. Once saved, paste any new client email or Slack message to spot extra requests and send a polite reply.'
-            : 'To check whether a client’s new message asks for extra work, BriefReady needs your original plan from Step 1. Try a 1-click live demo or add a request first.'}
+            ? 'Save your project brief from Step 1 as the agreed plan. Once saved, paste any new email or Slack note to see what was already covered and what is extra.'
+            : 'To check whether a client’s new message asks for extra work, BriefReady needs your agreed plan from Step 1. Try a quick example or start with a request first.'}
         </p>
 
         <div style={{ display: 'flex', justifyContent: 'center', gap: '0.55rem', flexWrap: 'wrap' }}>
@@ -222,9 +222,9 @@ export const ScopeCreepPanel: React.FC<ScopeCreepPanelProps> = ({
               <div className="scope-plan-meta">
                 <Lock size={13} color="var(--emerald)" style={{ flexShrink: 0, marginTop: 2 }} />
                 <div>
-                  <span className="scope-plan-name">Original Plan: {planTitle}</span>
+                  <span className="scope-plan-name">Agreed Plan: {planTitle}</span>
                   {baseline.respondentName && (
-                    <span className="scope-plan-signer"> · Signed off by {baseline.respondentName}</span>
+                    <span className="scope-plan-signer"> · Approved by {baseline.respondentName}</span>
                   )}
                 </div>
               </div>
@@ -236,7 +236,7 @@ export const ScopeCreepPanel: React.FC<ScopeCreepPanelProps> = ({
                     className="btn btn-sm scope-sync-btn"
                     onClick={onLockBaseline}
                   >
-                    Brief updated — Refresh
+                    Brief updated — Update Plan
                   </button>
                 )}
                 <button
@@ -246,7 +246,7 @@ export const ScopeCreepPanel: React.FC<ScopeCreepPanelProps> = ({
                   onClick={() => setShowAgreedScope((prev) => !prev)}
                 >
                   {showAgreedScope ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
-                  {showAgreedScope ? 'Hide Scope' : 'Show Scope'}
+                  {showAgreedScope ? 'Hide Plan' : 'Show Plan'}
                 </button>
                 {onClearBaseline && (
                   <button type="button" className="text-link-btn" onClick={onClearBaseline}>
@@ -266,12 +266,12 @@ export const ScopeCreepPanel: React.FC<ScopeCreepPanelProps> = ({
                 </div>
                 {baseline.excludedStatements.length > 0 && (
                   <div style={{ marginTop: '0.25rem' }}>
-                    <strong>Out of scope:</strong> {baseline.excludedStatements.join(', ')}
+                    <strong>Not included:</strong> {baseline.excludedStatements.join(', ')}
                   </div>
                 )}
                 <div style={{ marginTop: '0.45rem' }}>
                   <button type="button" className="btn btn-sm" onClick={onLockBaseline}>
-                    Update Plan from Step 1 Brief
+                    Update Plan from Step 1
                   </button>
                 </div>
               </div>
@@ -399,7 +399,7 @@ export const ScopeCreepPanel: React.FC<ScopeCreepPanelProps> = ({
                         <span key={item.id} className="compact-phrase-chip is-extra" title={item.reason}>
                           &ldquo;{item.phrase}&rdquo;
                           {item.tierLabel === 'Previously Excluded' && (
-                            <span className="compact-chip-tag">· left out of v1</span>
+                            <span className="compact-chip-tag">· excluded earlier</span>
                           )}
                         </span>
                       ))}

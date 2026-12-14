@@ -129,10 +129,10 @@ export function buildEditableSlidesFromBrief(
   const detailFields = brief.fields.filter((f) => f.key !== 'projectSummary');
 
   const statusText = baseline
-    ? `Agreed Scope · Locked ${baseline.lockedAt}${baseline.respondentName ? ` · Signed off by ${baseline.respondentName}` : ''}`
+    ? `Agreed Plan · Saved ${baseline.lockedAt}${baseline.respondentName ? ` · Signed off by ${baseline.respondentName}` : ''}`
     : openFieldsCount === 0
-      ? 'Scope Ready · Pending Final Lock'
-      : `Draft Scope · ${openFieldsCount} Open Item${openFieldsCount === 1 ? '' : 's'} TBC`;
+      ? 'Plan Ready · Ready to Confirm'
+      : `Draft Plan · ${openFieldsCount} Item${openFieldsCount === 1 ? '' : 's'} to Confirm`;
 
   const footer = brief.title || 'BriefReady Project Brief';
 
@@ -146,7 +146,7 @@ export function buildEditableSlidesFromBrief(
   const coverSlide: BriefSlide = {
     id: 'slide-cover',
     layout: 'cover',
-    eyebrow: 'BriefReady · Scope Deck',
+    eyebrow: 'BriefReady · Project Brief',
     title: brief.title.trim() || 'Project Brief',
     subtitle: overviewField?.value?.trim() || 'Client-verified project scope and delivery plan.',
     statusBadge: statusText,
@@ -189,9 +189,9 @@ export function buildEditableSlidesFromBrief(
     badge: f.signedOffBy
       ? `Signed by ${f.signedOffBy}`
       : f.draftByBuilder
-        ? 'Builder Draft'
+        ? 'Draft'
         : f.isTbc
-          ? 'TBC'
+          ? 'Unclear'
           : 'Confirmed',
   }));
 
@@ -212,12 +212,12 @@ export function buildEditableSlidesFromBrief(
     layout: 'key_values',
     eyebrow: 'Execution Plan',
     title: 'Timeline, Tech & Responsibilities',
-    subtitle: 'Commercial constraints, ownership duties, and technical sign-offs for v1 delivery.',
+    subtitle: 'Budget limits, team responsibilities, and technical setup for this phase.',
     rows: paramRows,
     footerNote: footer,
   };
 
-  // Slide 4: Out of Scope Boundaries & Next Steps / Open Questions
+  // Slide 4: Excluded Items & Next Steps / Open Questions
   const exclusions = dedupeStrings(brief.exclusions.map((e) => e.text));
   const activeQuestions = openQuestions
     .filter((q) => q.included)
@@ -226,20 +226,20 @@ export function buildEditableSlidesFromBrief(
   const boundariesSlide: BriefSlide = {
     id: 'slide-boundaries',
     layout: 'two_column',
-    eyebrow: 'Guardrails & Sign-Off',
+    eyebrow: 'Boundaries & Sign-Off',
     title: 'Boundaries & Open Confirmations',
-    subtitle: 'Explicit v1 exclusions keep estimates predictable; unresolved questions block scope lock.',
+    subtitle: 'Excluded items protect your estimate; open questions need answers before starting.',
     leftSection: {
-      heading: 'Explicitly Out of Scope',
+      heading: 'Excluded From This Phase',
       items: exclusions.length > 0 ? exclusions : ['None stated — add phase exclusions if needed'],
       tone: 'slate',
     },
     rightSection: {
-      heading: activeQuestions.length > 0 ? 'Questions Before Final Lock' : 'Scope Sign-Off Status',
+      heading: activeQuestions.length > 0 ? 'Questions Before Starting' : 'Approval Status',
       items:
         activeQuestions.length > 0
           ? activeQuestions
-          : ['All core scope decisions confirmed — ready to build and review follow-ups in Check Extra Work.'],
+          : ['All core plan details are confirmed — ready to start work and catch extra requests later.'],
       tone: activeQuestions.length > 0 ? 'amber' : 'emerald',
     },
     footerNote: footer,
@@ -258,7 +258,7 @@ export function createBlankSlide(footerNote: string, indexNum: number): BriefSli
     bullets: [
       'Review wireframe layout within 48 hours of handoff',
       'Client delivers brand assets & copy prior to staging review',
-      'Additional requested features after lock quoted as Change Order',
+      'Any extra requests added later will be quoted separately',
     ],
     footerNote,
   };

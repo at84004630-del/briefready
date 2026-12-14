@@ -66,26 +66,26 @@ const LIST_SECTIONS: Array<{ key: ListSectionKey; label: string; placeholder: st
   },
   {
     key: 'features',
-    label: 'Confirmed Functional Features',
+    label: 'Confirmed Features',
     placeholder: 'Add confirmed feature...',
     emptyHint: 'To be confirmed',
   },
   {
     key: 'constraints',
-    label: 'Constraints & Tech Standards',
-    placeholder: 'Add constraint...',
+    label: 'Standards & Preferences',
+    placeholder: 'Add requirement or preference...',
     emptyHint: 'None confirmed',
   },
   {
     key: 'responsibilities',
-    label: 'Client & Team Responsibilities',
-    placeholder: 'Add responsibility...',
+    label: 'Who Does What',
+    placeholder: 'Add client or team responsibility...',
     emptyHint: 'To be confirmed',
   },
   {
     key: 'exclusions',
-    label: 'Explicitly Out of Scope',
-    placeholder: 'Add excluded item...',
+    label: 'Not Included in Plan',
+    placeholder: 'Add item left out...',
     emptyHint: 'None stated',
   },
 ];
@@ -213,7 +213,7 @@ export const BriefEditor: React.FC<BriefEditorProps> = ({
             onClick={() => setIsEditing((v) => !v)}
           >
             {isEditing ? <Check size={12} /> : <Pencil size={12} />}
-            {isEditing ? 'Done Editing' : 'Edit'}
+            {isEditing ? 'Done Editing' : 'Edit Brief'}
           </button>
           {isEditing && (
             <button type="button" className="text-link-btn" onClick={onReset}>
@@ -232,7 +232,7 @@ export const BriefEditor: React.FC<BriefEditorProps> = ({
               }}
               onClick={onOpenSlideStudio}
             >
-              <Presentation size={12} /> PDF Slides
+              <Presentation size={12} /> Slide Deck
             </button>
           )}
         </div>
@@ -240,15 +240,15 @@ export const BriefEditor: React.FC<BriefEditorProps> = ({
         <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
           <button
             type="button"
-            className={`btn btn-sm ${isBaselineLocked ? 'btn-emerald' : ''}`}
+            className={`btn btn-sm ${isBaselineLocked || openTotal === 0 ? 'btn-emerald' : ''}`}
             onClick={onLockBaseline}
           >
             <Lock size={12} />{' '}
             {isBaselineLocked
               ? openTotal > 0
-                ? `Locked v1 (${openTotal} open)`
-                : 'Locked v1'
-              : 'Lock v1 Scope'}
+                ? `Plan Saved (${openTotal} open)`
+                : 'Plan Locked'
+              : 'Save Agreed Plan'}
           </button>
           <button
             type="button"
@@ -266,7 +266,7 @@ export const BriefEditor: React.FC<BriefEditorProps> = ({
           </button>
           <ChannelSendMenu
             label="Send Brief"
-            buttonClassName="btn btn-sm btn-emerald"
+            buttonClassName={`btn btn-sm ${isBaselineLocked ? 'btn-emerald' : ''}`}
             bundle={buildFinalizedBriefBundle(brief, baseline, sourceMeta)}
             openTbcCount={openTotal}
             onNotify={(msg) => onNotify?.(msg)}
@@ -287,7 +287,7 @@ export const BriefEditor: React.FC<BriefEditorProps> = ({
           }}
         >
           <div style={{ fontSize: '0.82rem', color: 'var(--ink)' }}>
-            <strong>{openTotal} core scope check{openTotal === 1 ? '' : 's'} still missing.</strong> Clarify before locking final v1 scope.
+            <strong>{openTotal} key detail{openTotal === 1 ? '' : 's'} still missing.</strong> Answer {openTotal === 1 ? 'it' : 'them'} before saving your final agreed plan.
           </div>
           <button type="button" className="btn btn-sm" onClick={onGoToClarify}>
             Clarify Gaps <ArrowRight size={12} />
@@ -308,7 +308,7 @@ export const BriefEditor: React.FC<BriefEditorProps> = ({
           }}
         >
           <div style={{ fontSize: '0.82rem', color: 'var(--ink)' }}>
-            <strong>v1 scope locked!</strong> Next: check any follow-up email or Slack message for unpaid extra work.
+            <strong>Agreed plan saved!</strong> Now you can check any later client message for extra work.
           </div>
           <button type="button" className="btn btn-sm btn-emerald" onClick={onGoToScopeCreep}>
             Check Extra Work <ArrowRight size={12} />
@@ -318,9 +318,14 @@ export const BriefEditor: React.FC<BriefEditorProps> = ({
 
       {/* Document Header */}
       <div className="doc-block">
-        <label htmlFor="brief-title-input" className="doc-label">
-          Project Title
-        </label>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.4rem' }}>
+          <label htmlFor="brief-title-input" className="doc-label">
+            Project Title
+          </label>
+          {rubricLabel && (
+            <span className="sheet-pill-muted">Checklist: {rubricLabel}</span>
+          )}
+        </div>
         {isEditing ? (
           <input
             id="brief-title-input"
@@ -349,7 +354,7 @@ export const BriefEditor: React.FC<BriefEditorProps> = ({
                   <ShieldCheck size={10} /> Signed off by {field.signedOffBy}
                 </span>
               ) : field.draftByBuilder ? (
-                <span className="badge badge-draft">Builder Draft (Needs Sign-Off)</span>
+                <span className="badge badge-draft">Drafted (Needs client sign-off)</span>
               ) : field.isTbc ? (
                 <span className="badge badge-tbc">To be confirmed</span>
               ) : (
@@ -363,7 +368,7 @@ export const BriefEditor: React.FC<BriefEditorProps> = ({
                   className="text-link-btn"
                   onClick={() => resetFieldToTbc(field.key)}
                 >
-                  Mark TBC
+                  Mark as unclear
                 </button>
               )}
             </div>
@@ -502,7 +507,7 @@ export const BriefEditor: React.FC<BriefEditorProps> = ({
             onClick={() => setShowChecklistDrawer((v) => !v)}
           >
             <span>
-              Execution Checklist &amp; Gates ({checklistDoneCount}/{checklistCount} checked)
+              Project Checklist ({checklistDoneCount}/{checklistCount} checked)
             </span>
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
               {showChecklistDrawer ? 'Hide' : 'Show'}

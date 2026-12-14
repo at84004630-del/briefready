@@ -516,6 +516,12 @@ select {
   border-top: 1px solid var(--hairline);
 }
 
+.verbatim-section.is-primary {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: none;
+}
+
 .verbatim-head {
   display: flex;
   align-items: center;
@@ -1431,6 +1437,7 @@ dialog.editorial-dialog::backdrop {
   padding: 0.58rem 1rem;
   border-radius: 999px;
   font-size: 0.8rem;
+  pointer-events: none;
   font-weight: 600;
   box-shadow: 0 10px 26px rgba(25, 25, 24, 0.24);
   z-index: 80;

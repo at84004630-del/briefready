@@ -140,13 +140,13 @@ export const SlideDeckModal: React.FC<SlideDeckModalProps> = ({
       <div className="dialog-head">
         <div>
           <span className="badge badge-confirmed" style={{ marginBottom: '0.28rem' }}>
-            App-Themed Slide Deck Studio
+            Presentation Slide Editor
           </span>
           <h1 id="slide-studio-title" className="dialog-title">
             Editable Project Brief Slides
           </h1>
           <div style={{ fontSize: '0.8rem', color: 'var(--ink-muted)' }}>
-            Pre-filled from your Final Brief — click any text on a slide to edit, then export directly as a 16:9 PDF.
+            Pre-filled from your Brief — click any text on a slide to edit, then save as a 16:9 PDF.
           </div>
         </div>
         <button type="button" className="btn btn-sm btn-ghost" onClick={onClose} aria-label="Close Slide Studio">
@@ -273,8 +273,8 @@ export const SlideDeckModal: React.FC<SlideDeckModalProps> = ({
                   letterSpacing: '0.07em',
                 }}
               />
-              <input
-                type="text"
+              <textarea
+                rows={2}
                 className="slide-inline-input"
                 aria-label="Slide title"
                 value={slide.title}
@@ -282,8 +282,10 @@ export const SlideDeckModal: React.FC<SlideDeckModalProps> = ({
                 style={{
                   color: palette.ink,
                   fontFamily: 'var(--font-serif)',
-                  fontSize: slide.layout === 'cover' ? '1.68rem' : '1.42rem',
+                  fontSize: slide.layout === 'cover' ? '1.62rem' : '1.38rem',
+                  lineHeight: 1.22,
                   fontWeight: 600,
+                  resize: 'none',
                   marginTop: '0.15rem',
                 }}
               />
@@ -566,7 +568,7 @@ export const SlideDeckModal: React.FC<SlideDeckModalProps> = ({
                 style={{ fontSize: '0.73rem', color: palette.inkMuted, maxWidth: '65%' }}
               />
               <span style={{ fontSize: '0.72rem', color: palette.inkMuted }}>
-                16:9 App-Themed Slide
+                16:9 Project Slide
               </span>
             </div>
           </div>

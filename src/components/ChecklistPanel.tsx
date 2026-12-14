@@ -138,14 +138,14 @@ export const ChecklistPanel: React.FC<ChecklistPanelProps> = ({
             className={`filter-pill ${viewFilter === 'tbc' ? 'active' : ''}`}
             onClick={() => setViewFilter('tbc')}
           >
-            TBC Gates ({checklist.filter((c) => c.status === 'To be confirmed').length})
+            Needs Confirmation ({checklist.filter((c) => c.status === 'To be confirmed').length})
           </button>
           <button
             type="button"
             className={`filter-pill ${viewFilter === 'remaining' ? 'active' : ''}`}
             onClick={() => setViewFilter('remaining')}
           >
-            Remaining ({checklist.length - doneCount})
+            Unchecked ({checklist.length - doneCount})
           </button>
         </div>
         <button type="button" className="btn btn-sm btn-primary" onClick={handleCopy}>
@@ -159,14 +159,14 @@ export const ChecklistPanel: React.FC<ChecklistPanelProps> = ({
 
       {confirmedItems.length > 0 && (
         <>
-          <div className="chk-group-title">Confirmed Deliverables & Settled Gates</div>
+          <div className="chk-group-title">Confirmed Items</div>
           {confirmedItems.map(renderRow)}
         </>
       )}
 
       {tbcItems.length > 0 && (
         <>
-          <div className="chk-group-title">Pre-Work Clarification Gates (To be confirmed)</div>
+          <div className="chk-group-title">Needs Confirmation Before Starting</div>
           {tbcItems.map(renderRow)}
         </>
       )}

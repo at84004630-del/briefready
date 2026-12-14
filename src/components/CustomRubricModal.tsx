@@ -122,10 +122,10 @@ export const CustomRubricModal: React.FC<CustomRubricModalProps> = ({
       <div className="dialog-head">
         <div>
           <h1 id="custom-rubric-title" className="dialog-title">
-            Customize 9-Point Domain Checklists
+            Customize 9-Point Checklists
           </h1>
           <div style={{ fontSize: '0.8rem', color: 'var(--ink-muted)' }}>
-            Tailor BriefReady’s discovery gates and client questions for your studio’s deliverables.
+            Tailor the checklist items and default questions for the kinds of projects your team takes on.
           </div>
         </div>
         <button type="button" className="btn btn-sm btn-ghost" onClick={onClose} aria-label="Close modal">
@@ -173,7 +173,7 @@ export const CustomRubricModal: React.FC<CustomRubricModalProps> = ({
             {customDomains.length > 0 && (
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem', alignItems: 'center', marginTop: '0.55rem', paddingTop: '0.55rem', borderTop: '1px solid var(--border)' }}>
                 <span className="doc-label" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>
-                  <Sparkles size={12} color="var(--emerald)" /> Saved in Studio:
+                  <Sparkles size={12} color="var(--emerald)" /> Your Saved Checklists:
                 </span>
                 {customDomains.map((pack) => (
                   <button
@@ -204,7 +204,7 @@ export const CustomRubricModal: React.FC<CustomRubricModalProps> = ({
           )}
 
           {/* Metadata Fields */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.7rem' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.7rem', alignItems: 'end' }}>
             <div>
               <label htmlFor="custom-rubric-name" className="doc-label" style={{ display: 'block', marginBottom: '0.25rem' }}>
                 Checklist Name
@@ -229,7 +229,7 @@ export const CustomRubricModal: React.FC<CustomRubricModalProps> = ({
 
             <div>
               <label htmlFor="custom-rubric-base" className="doc-label" style={{ display: 'block', marginBottom: '0.25rem' }}>
-                Base Extraction Rubric (AI &amp; Hosted Card Compatible)
+                Starting Template Type
               </label>
               <select
                 id="custom-rubric-base"
@@ -252,10 +252,10 @@ export const CustomRubricModal: React.FC<CustomRubricModalProps> = ({
             </div>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.7rem' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.7rem', alignItems: 'end' }}>
             <div>
               <label htmlFor="custom-rubric-min" className="doc-label" style={{ display: 'block', marginBottom: '0.25rem' }}>
-                Minimal Safe Interpretation (Optional)
+                Smallest Likely Project (Optional)
               </label>
               <input
                 id="custom-rubric-min"
@@ -271,7 +271,7 @@ export const CustomRubricModal: React.FC<CustomRubricModalProps> = ({
             </div>
             <div>
               <label htmlFor="custom-rubric-max" className="doc-label" style={{ display: 'block', marginBottom: '0.25rem' }}>
-                Maximal Unbounded Risk (Optional)
+                Largest Possible Scope (Optional)
               </label>
               <input
                 id="custom-rubric-max"
@@ -290,7 +290,7 @@ export const CustomRubricModal: React.FC<CustomRubricModalProps> = ({
           {/* 9-Point Scope Dimensions Table */}
           <div>
             <div className="doc-label" style={{ marginBottom: '0.45rem' }}>
-              9-Point Discovery Checklist &amp; Default Client Questions
+              9-Point Checklist Items &amp; Questions Asked
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.55rem' }}>
               {DECISION_CATALOG.map((dim, idx) => {
@@ -317,11 +317,11 @@ export const CustomRubricModal: React.FC<CustomRubricModalProps> = ({
                       }}
                     >
                       <span>
-                        {idx + 1}. Base gate: {dim.label}
+                        {idx + 1}. Default check: {dim.label}
                       </span>
-                      <span>{dim.priority}</span>
+                      <span>{dim.priority === 'P1' ? 'Must ask' : dim.priority === 'P2' ? 'Clarify' : 'Logistics'}</span>
                     </div>
-                    <div style={{ display: 'grid', gridTemplateColumns: 'minmax(170px, 1fr) minmax(240px, 1.8fr)', gap: '0.5rem' }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'minmax(170px, 1fr) minmax(240px, 1.8fr)', gap: '0.5rem', alignItems: 'start' }}>
                       <input
                         aria-label={`Checklist label ${idx + 1}`}
                         type="text"
@@ -330,10 +330,11 @@ export const CustomRubricModal: React.FC<CustomRubricModalProps> = ({
                         onChange={(e) => updateDimension(dim.key, 'label', e.target.value)}
                         placeholder={dim.label}
                       />
-                      <input
+                      <textarea
                         aria-label={`Discovery question ${idx + 1}`}
-                        type="text"
+                        rows={2}
                         className="field-input"
+                        style={{ resize: 'vertical', lineHeight: 1.4, borderRadius: 'var(--radius-sm)' }}
                         value={current?.defaultQuestion ?? ''}
                         onChange={(e) => updateDimension(dim.key, 'defaultQuestion', e.target.value)}
                         placeholder={dim.defaultQuestion}
@@ -358,11 +359,11 @@ export const CustomRubricModal: React.FC<CustomRubricModalProps> = ({
                   onClose();
                 }}
               >
-                <Trash2 size={13} /> Delete Rubric
+                <Trash2 size={13} /> Delete Checklist
               </button>
             ) : (
               <span style={{ fontSize: '0.75rem', color: 'var(--ink-muted)' }}>
-                Saved locally in browser &amp; portable inside .briefready.json snapshots
+                Saved in your browser (also included when saving a backup file)
               </span>
             )}
           </div>

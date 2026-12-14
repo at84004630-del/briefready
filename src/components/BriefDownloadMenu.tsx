@@ -25,14 +25,14 @@ const PDF_OPTIONS: Array<{
 }> = [
   {
     format: 'brief_pdf',
-    label: 'Brief PDF (.pdf)',
-    hint: 'Direct PDF document download',
+    label: 'Project Brief (.pdf)',
+    hint: 'Clean printable PDF document',
     icon: 'pdf',
   },
   {
     format: 'slides_studio',
-    label: 'PDF Slides (Editable)',
-    hint: 'App-themed 16:9 slide deck',
+    label: 'Presentation Deck (.pdf)',
+    hint: 'Edit 16:9 visual slides, then save',
     icon: 'slides',
   },
 ];
@@ -46,13 +46,13 @@ const OFFICE_OPTIONS: Array<{
   {
     format: 'doc',
     label: 'Word Document (.doc)',
-    hint: 'Formatted for Word & Google Docs',
+    hint: 'Editable file for Word & Google Docs',
     icon: 'doc',
   },
   {
     format: 'print',
-    label: 'Print / OS Save PDF',
-    hint: 'Open system print dialog',
+    label: 'Print Version',
+    hint: 'Open print dialog or Save as PDF',
     icon: 'print',
   },
 ];
@@ -65,20 +65,20 @@ const SOURCE_OPTIONS: Array<{
 }> = [
   {
     format: 'txt',
-    label: 'Clean Text (.txt)',
-    hint: 'Readable text, no # or ** syntax',
+    label: 'Plain Text (.txt)',
+    hint: 'Simple text with no special symbols',
     icon: 'txt',
   },
   {
     format: 'md',
     label: 'Markdown (.md)',
-    hint: 'For Notion, GitHub, or Obsidian',
+    hint: 'For Notion or Docs tools',
     icon: 'md',
   },
   {
     format: 'snapshot',
-    label: 'Project Snapshot (.briefready.json)',
-    hint: 'Move draft, custom rubric & v1 lock across devices',
+    label: 'Saved Project Backup (.briefready.json)',
+    hint: 'Save your notes, checklist & agreed plan to reopen anywhere',
     icon: 'snapshot',
   },
 ];
@@ -172,7 +172,7 @@ export const BriefDownloadMenu: React.FC<BriefDownloadMenuProps> = ({
           ))}
 
           <div className="send-menu-sep" role="separator" />
-          <div className="send-menu-section">Plain &amp; Code Files</div>
+          <div className="send-menu-section">Text &amp; Backup Files</div>
           {SOURCE_OPTIONS.map((opt) => (
             <button
               key={opt.format}

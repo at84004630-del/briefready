@@ -118,18 +118,18 @@ export const DecisionCardView: React.FC<DecisionCardViewProps> = ({
       <div className="dialog-head">
         <div>
           <span className="badge badge-cobalt" style={{ marginBottom: '0.3rem' }}>
-            60-Second Client Decision Card
+            60-Second Client Sign-Off
           </span>
           <h1 id="decision-card-title" className="dialog-title">
             {briefTitle}
           </h1>
           <div style={{ fontSize: '0.8rem', color: 'var(--ink-muted)' }}>
-            Confirm live together on a call or generate a 7-day hosted link for asynchronous client sign-off.
+            Confirm open questions live together, or send a 7-day link your client can approve anytime.
           </div>
           <div
             className="tabs-nav"
             role="tablist"
-            aria-label="Client Card mode"
+            aria-label="Client sign-off mode"
             style={{ borderBottom: 'none', padding: 0, marginTop: '0.55rem' }}
           >
             <button
@@ -139,7 +139,7 @@ export const DecisionCardView: React.FC<DecisionCardViewProps> = ({
               className={`filter-pill ${cardTab === 'live' ? 'active' : ''}`}
               onClick={() => setCardTab('live')}
             >
-              Live Session (Here)
+              Fill Out Together
             </button>
             <button
               type="button"
@@ -149,7 +149,7 @@ export const DecisionCardView: React.FC<DecisionCardViewProps> = ({
               onClick={() => setCardTab('share')}
             >
               <Link2 size={12} style={{ marginRight: 4, verticalAlign: 'middle' }} />
-              Send Hosted Link
+              Send Shareable Link
               {activeShareCard?.status === 'pending' && ' (Active)'}
               {(activeShareCard?.status === 'signed' || activeShareCard?.status === 'applied') && ' ✓'}
             </button>
@@ -204,7 +204,7 @@ export const DecisionCardView: React.FC<DecisionCardViewProps> = ({
                   onClick={() => void onCreateShareCard?.()}
                 >
                   <Link2 size={14} />
-                  {shareBusy ? 'Creating Hosted Link...' : 'Create 7-Day Shareable Client Link'}
+                  {shareBusy ? 'Creating Link...' : 'Create 7-Day Sign-Off Link'}
                 </button>
               </div>
             ) : activeShareCard.status === 'signed' || activeShareCard.status === 'applied' ? (
@@ -213,7 +213,7 @@ export const DecisionCardView: React.FC<DecisionCardViewProps> = ({
                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', fontWeight: 700, color: 'var(--emerald)' }}>
                     <CheckCircle2 size={16} />
                     {activeShareCard.status === 'applied'
-                      ? `Signed off by ${activeShareCard.signedBy} · Baseline v1 Locked`
+                      ? `Signed off by ${activeShareCard.signedBy} · Plan Saved`
                       : `Signed off by ${activeShareCard.signedBy} · Ready to apply`}
                   </div>
                   <span className="badge badge-confirmed">
@@ -265,7 +265,7 @@ export const DecisionCardView: React.FC<DecisionCardViewProps> = ({
                       className="btn btn-sm btn-emerald"
                       onClick={() => onApplyRemoteSignOff()}
                     >
-                      <ShieldCheck size={12} /> Apply Sign-Off &amp; Lock v1
+                      <ShieldCheck size={12} /> Apply Approval &amp; Save Plan
                     </button>
                   ) : (
                     onGoToBrief && (
@@ -277,7 +277,7 @@ export const DecisionCardView: React.FC<DecisionCardViewProps> = ({
                           onClose();
                         }}
                       >
-                        <ShieldCheck size={12} /> Open Locked Final Brief
+                        <ShieldCheck size={12} /> Open Saved Brief
                       </button>
                     )
                   )}

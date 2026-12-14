@@ -127,6 +127,12 @@ export const ImportModal: React.FC<ImportModalProps> = ({
     }
   }, [open, initialTab, hybridConfig, webhookUrl, webhookAuthToken, linearTeamId]);
 
+  const prevOpenRef = useRef(false);
+  if (open && !prevOpenRef.current && modalTab !== initialTab) {
+    setModalTab(initialTab);
+  }
+  prevOpenRef.current = open;
+
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const inputEl = e.currentTarget;
     const file = inputEl.files?.[0];
@@ -224,12 +230,12 @@ export const ImportModal: React.FC<ImportModalProps> = ({
       <div className="dialog-head">
         <div>
           <h1 id="import-dialog-title" className="dialog-title">
-            {modalTab === 'import' ? 'Import Email, Slack, or Transcript' : 'Optional AI & Webhook Connections'}
+            {modalTab === 'import' ? 'Import Email, Slack, File, or Backup' : 'AI & Team Tool Connections'}
           </h1>
           <div style={{ fontSize: '0.8rem', color: 'var(--ink-muted)' }}>
             {modalTab === 'import'
-              ? 'Old reply threads and signatures are removed automatically.'
-              : 'Works 100% offline by default — connect Gemini or a Webhook only if needed.'}
+              ? 'Old email replies and signatures are cleaned up automatically.'
+              : 'Works locally on your device by default — connect optional AI or team tools only if needed.'}
           </div>
         </div>
         <button type="button" className="btn btn-sm btn-ghost" onClick={onClose} aria-label="Close modal">
@@ -244,14 +250,14 @@ export const ImportModal: React.FC<ImportModalProps> = ({
           className={`tab-btn ${modalTab === 'import' ? 'active' : ''}`}
           onClick={() => setModalTab('import')}
         >
-          Import File / Message
+          Upload or Paste
         </button>
         <button
           type="button"
           className={`tab-btn ${modalTab === 'advanced' ? 'active' : ''}`}
           onClick={() => setModalTab('advanced')}
         >
-          AI &amp; Webhooks (Optional)
+          AI &amp; Team Tools
         </button>
       </div>
 
@@ -271,9 +277,9 @@ export const ImportModal: React.FC<ImportModalProps> = ({
                     style={{ border: '1px solid var(--border-strong)', borderRadius: 999, padding: '0.24rem 0.65rem', fontSize: '0.79rem', background: 'var(--surface)' }}
                   >
                     <option value="email_eml">Email (.eml)</option>
-                    <option value="manual">Document / Text (.pdf, .docx, .txt)</option>
-                    <option value="slack_webhook">Slack / JSON</option>
-                    <option value="transcript">Call Transcript (.vtt / .srt)</option>
+                    <option value="manual">Document or Text (.pdf, .docx, .txt)</option>
+                    <option value="slack_webhook">Slack Message or Saved Backup</option>
+                    <option value="transcript">Meeting Transcript (.vtt / .srt)</option>
                   </select>
 
                   <button
@@ -347,7 +353,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
                 id="inbound-payload-textarea"
                 className="request-textarea"
                 style={{ minHeight: 160 }}
-                placeholder="Paste a client email, Slack JSON, .vtt transcript, or .briefready.json snapshot — or click Choose File above..."
+                placeholder="Paste a client email, Slack note, transcript, or saved project file — or click Choose File above..."
                 value={payloadText}
                 onChange={(e) => {
                   setPayloadText(e.target.value);
@@ -359,7 +365,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
                 <div className="hygiene-note" style={{ color: 'var(--emerald)', background: 'var(--emerald-soft)' }}>
                   <CheckCircle2 size={13} />
                   <span>
-                    Detected portable BriefReady workspace snapshot (.briefready.json) — ready to restore draft, signed fields &amp; Baseline v1.
+                    Saved BriefReady project file found — ready to restore your edits, signed answers, and agreed plan.
                   </span>
                 </div>
               ) : (
@@ -378,7 +384,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
                 <div className="doc-block-head">
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', fontWeight: 700, fontSize: '0.86rem' }}>
                     <Sparkles size={15} color="var(--cobalt)" />
-                    Keyless Hosted AI + Quote Gate
+                    Extra AI Review (Optional)
                   </span>
                   <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.8rem', fontWeight: 700, cursor: 'pointer' }}>
                     <input
@@ -387,25 +393,25 @@ export const ImportModal: React.FC<ImportModalProps> = ({
                       checked={aiEnabled}
                       onChange={(e) => setAiEnabled(e.target.checked)}
                     />
-                    Enable AI Pass
+                    Turn On AI Review
                   </label>
                 </div>
                 <p style={{ margin: '0.2rem 0 0.65rem', fontSize: '0.79rem', color: 'var(--ink-secondary)' }}>
-                  No API key needed—uses BriefReady&rsquo;s rate-limited Groq/Gemini relay (<code>/api/analyze-hybrid</code>). Emails, phones, and secrets stay masked locally (<code>[EMAIL_1]</code>, <code>[PHONE_1]</code>, <code>[SECRET_1]</code>), and every AI claim without a verbatim client quote is automatically rejected.
+                  No setup or API key needed. Emails, phone numbers, and private keys stay hidden on your device before sending, and BriefReady checks every AI note against the client&rsquo;s exact words so nothing gets made up.
                 </p>
 
                 {piiPreview.redactions.length > 0 && (
                   <div className="hygiene-note" style={{ color: 'var(--amber-text)', marginBottom: '0.6rem' }}>
                     <Shield size={13} />
                     <span>
-                      PII shield active: {piiPreview.redactions.map((r) => r.token).join(', ')} will be masked automatically.
+                      Privacy filter active: {piiPreview.redactions.map((r) => r.token).join(', ')} will stay hidden before sending.
                     </span>
                   </div>
                 )}
 
                 <div>
                   <label htmlFor="hybrid-model-select" className="doc-label" style={{ display: 'block', marginBottom: '0.2rem' }}>
-                    Model Preset
+                    AI Speed &amp; Depth
                   </label>
                   <select
                     id="hybrid-model-select"
@@ -414,17 +420,17 @@ export const ImportModal: React.FC<ImportModalProps> = ({
                     className="field-input"
                     style={{ width: '100%' }}
                   >
-                    <option value="balanced">Balanced — Gemini 2.5 Flash (Groq failover)</option>
-                    <option value="complex">Complex RFPs — Gemini 2.5 Pro (GPT-OSS 120B)</option>
-                    <option value="fast">Ultra-Fast — Gemini 3.5 Flash Lite</option>
-                    <option value="groq">Groq Speed — GPT-OSS 20B (Gemini failover)</option>
-                    <option value="groq-120b">Groq Reasoning — GPT-OSS 120B</option>
+                    <option value="balanced">Balanced — Smart Default</option>
+                    <option value="complex">Deep Review — Long / Complex Requests</option>
+                    <option value="fast">Quick Scan — Fastest</option>
+                    <option value="groq">Fast Alternative (GPT-OSS 20B)</option>
+                    <option value="groq-120b">Deep Alternative (GPT-OSS 120B)</option>
                   </select>
                 </div>
 
                 <details style={{ marginTop: '0.65rem' }}>
                   <summary style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--ink-muted)', cursor: 'pointer' }}>
-                    Advanced: Bring your own Gemini key or custom proxy
+                    Advanced: Use your own AI key or custom server
                   </summary>
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.55rem', marginTop: '0.5rem' }}>
                     <div>
@@ -463,12 +469,12 @@ export const ImportModal: React.FC<ImportModalProps> = ({
                 <div className="doc-block-head">
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', fontWeight: 700, fontSize: '0.86rem' }}>
                     <Webhook size={15} color="var(--emerald)" />
-                    Zero-CORS Webhook Relay
+                    Send to Team Tools
                   </span>
                   <span className="sheet-pill-muted">Slack · Zapier · n8n · Linear</span>
                 </div>
                 <p style={{ margin: '0.15rem 0 0.55rem', fontSize: '0.78rem', color: 'var(--ink-secondary)' }}>
-                  Pushes confirmed requirements, TBC risks, and open questions via <code>/api/webhook-push</code>—zero browser CORS errors.
+                  Automatically sends confirmed requirements, open gaps, and client questions to your team workspace.
                 </p>
 
                 <label htmlFor="outbound-webhook-url" className="visually-hidden">
@@ -478,7 +484,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
                   <input
                     id="outbound-webhook-url"
                     type="url"
-                    placeholder="https://hooks.slack.com/services/... or https://hooks.zapier.com/..."
+                    placeholder="Paste your Slack, Zapier, n8n, or Linear link..."
                     value={outWebhook}
                     onChange={(e) => setOutWebhook(e.target.value)}
                     className="field-input"
@@ -491,7 +497,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
                       disabled={webhookBusy || !outWebhook.trim()}
                       onClick={() => void onTestWebhook(outWebhook, whAuthToken, whLinearTeam)}
                     >
-                      <Send size={12} /> {webhookBusy ? 'Sending...' : 'Test Relay'}
+                      <Send size={12} /> {webhookBusy ? 'Sending...' : 'Test Connection'}
                     </button>
                   )}
                 </div>
@@ -565,7 +571,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
 
         <div className="dialog-foot">
           <span style={{ fontSize: '0.75rem', color: 'var(--ink-muted)', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>
-            <Cloud size={13} /> Works offline if no external API is configured
+            <Cloud size={13} /> Works locally in your browser even without extra connections
           </span>
           <div style={{ display: 'flex', gap: '0.5rem' }}>
             <button type="button" className="btn btn-sm" onClick={onClose}>
@@ -578,7 +584,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
             >
               {modalTab === 'import'
                 ? isSnapshotPayload
-                  ? 'Load Project Snapshot'
+                  ? 'Open Saved Project'
                   : 'Import Message'
                 : 'Save Settings'}
             </button>

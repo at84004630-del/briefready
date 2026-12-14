@@ -6,6 +6,7 @@ interface VerbatimViewerProps {
   spans: HighlightSpan[];
   activeCitationQuote: string | null;
   activeSpanId: string | null;
+  isPrimary?: boolean;
   onSelectSpan: (span: HighlightSpan) => void;
 }
 
@@ -14,6 +15,7 @@ export const VerbatimViewer: React.FC<VerbatimViewerProps> = ({
   spans,
   activeCitationQuote,
   activeSpanId,
+  isPrimary = false,
   onSelectSpan,
 }) => {
   const [highlightMode, setHighlightMode] = useState<'risks' | 'all'>('risks');
@@ -93,7 +95,7 @@ export const VerbatimViewer: React.FC<VerbatimViewerProps> = ({
   };
 
   return (
-    <div className="verbatim-section" aria-label="Highlighted Client Quotes">
+    <div className={`verbatim-section ${isPrimary ? 'is-primary' : ''}`} aria-label="Highlighted Client Quotes">
       <div className="verbatim-head">
         <span>Highlighted in client’s words</span>
         <div className="filter-pills" role="group" aria-label="Highlight mode">
@@ -125,11 +127,11 @@ export const VerbatimViewer: React.FC<VerbatimViewerProps> = ({
         </span>
         <span className="legend-item">
           <span className="legend-dot is-unclear" />
-          Vague
+          Unclear
         </span>
         <span className="legend-item">
           <span className="legend-dot is-excluded" />
-          Not wanted
+          Excluded
         </span>
         <span style={{ marginLeft: 'auto', fontSize: '0.7rem', color: 'var(--ink-muted)' }}>
           Click any quote to inspect
