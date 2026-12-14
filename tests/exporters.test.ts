@@ -72,6 +72,8 @@ describe('Multi-Channel Finalized Exporters', () => {
     expect(bundle.emailBody).toContain('Hi Maya,');
     expect(bundle.emailBody).not.toContain('##');
     expect(bundle.emailBody).not.toContain('```');
+    expect(bundle.emailBody).not.toContain('Baseline v1');
+    expect(bundle.emailBody).not.toContain('TBC');
     expect(bundle.emailBody).toContain('Items Still Needing Confirmation:');
     expect(bundle.emailBody).toContain('needs sign-off');
 
@@ -81,6 +83,7 @@ describe('Multi-Channel Finalized Exporters', () => {
 
     expect(bundle.smsBody.length).toBeLessThanOrEqual(480);
     expect(bundle.smsBody).toContain('Excluded:');
+    expect(bundle.smsBody).not.toContain('TBC');
   });
 
   it('builds channel-specific Gmail, Outlook, WhatsApp, SMS, and mailto URLs and falls back on long bodies', () => {
@@ -131,6 +134,17 @@ describe('Multi-Channel Finalized Exporters', () => {
     const truncatedMailto = buildChannelComposeUrl('mailto', hugeBundle);
     expect(truncatedMailto.truncated).toBe(true);
     expect(truncatedMailto.url.length).toBeLessThanOrEqual(1800);
+    expect(decodeURIComponent(truncatedMailto.url)).toContain('Line item detail here.');
+
+    // Dental clinic brief in mailto keeps actual project details while fitting budget
+    const clinicAnalysis = analyzeProjectRequest(
+      'Hi! We need a 5-page marketing website for our dental clinic by April 18, 2026 under $4,500. Do NOT use WordPress and no blog.'
+    );
+    const clinicBundle = buildFinalizedBriefBundle(clinicAnalysis.brief, null);
+    const clinicMailto = buildChannelComposeUrl('mailto', clinicBundle);
+    expect(clinicMailto.url.length).toBeLessThanOrEqual(1800);
+    expect(decodeURIComponent(clinicMailto.url)).toContain('Confirmed Deliverables:');
+    expect(decodeURIComponent(clinicMailto.url)).toContain('marketing website');
   });
 
   it('produces clean non-redundant Download .md brief without source traces or duplicate checklist', () => {

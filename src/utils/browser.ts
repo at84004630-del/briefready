@@ -5,27 +5,38 @@ import {
   type ExportChannel,
 } from '../engine/exporters';
 
-export function copyToClipboard(text: string): Promise<void> {
+function copyViaTextarea(text: string): boolean {
+  try {
+    const textarea = document.createElement('textarea');
+    textarea.value = text;
+    textarea.setAttribute('readonly', '');
+    textarea.style.position = 'fixed';
+    textarea.style.left = '-9999px';
+    document.body.appendChild(textarea);
+    textarea.focus();
+    textarea.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(textarea);
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
+export async function copyToClipboard(text: string): Promise<void> {
   if (navigator.clipboard && window.isSecureContext) {
-    return navigator.clipboard.writeText(text);
+    try {
+      await navigator.clipboard.writeText(text);
+      return;
+    } catch {
+      // Fall through to execCommand if page focus moved or Clipboard API is denied.
+    }
   }
 
-  return new Promise((resolve, reject) => {
-    try {
-      const textarea = document.createElement('textarea');
-      textarea.value = text;
-      textarea.style.position = 'fixed';
-      textarea.style.left = '-9999px';
-      document.body.appendChild(textarea);
-      textarea.focus();
-      textarea.select();
-      document.execCommand('copy');
-      document.body.removeChild(textarea);
-      resolve();
-    } catch (err) {
-      reject(err);
-    }
-  });
+  if (copyViaTextarea(text)) {
+    return;
+  }
+  throw new Error('Clipboard copy failed');
 }
 
 export function downloadTextFile(
@@ -121,44 +132,115 @@ const CHANNEL_DISPLAY_NAMES: Record<ExportChannel, string> = {
   mailto: 'Mail App',
 };
 
+export interface ChannelDispatchResult {
+  channel: ExportChannel;
+  channelLabel: string;
+  url: string;
+  fullText: string;
+  truncated: boolean;
+  blocked: boolean;
+  message: string;
+}
+
 export async function dispatchChannelExport(
   channel: ExportChannel,
   bundle: ChannelMessageBundle
-): Promise<string> {
+): Promise<ChannelDispatchResult> {
   const { url, truncated, fullText } = buildChannelComposeUrl(channel, bundle);
-  const name = CHANNEL_DISPLAY_NAMES[channel];
+  const channelLabel = CHANNEL_DISPLAY_NAMES[channel];
+
+  // Copy synchronously before opening an external tab steals focus from document.
+  const copiedSync = copyViaTextarea(fullText);
+  if (!copiedSync) {
+    void copyToClipboard(fullText).catch(() => {});
+  }
 
   if (channel === 'sms') {
-    void copyToClipboard(fullText).catch(() => {});
-    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+    const isCoarsePointer =
+      typeof window !== 'undefined' &&
+      Boolean(window.matchMedia?.('(pointer: coarse)')?.matches);
+    if (isCoarsePointer && typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
       try {
         await navigator.share({ title: bundle.subject, text: fullText });
-        return 'Opened Share / Messages (summary also copied)';
+        return {
+          channel,
+          channelLabel,
+          url,
+          fullText,
+          truncated,
+          blocked: false,
+          message: 'Opened Share / Messages (summary copied)',
+        };
       } catch (err) {
         if (err instanceof Error && err.name === 'AbortError') {
-          return 'Message summary copied to clipboard';
+          return {
+            channel,
+            channelLabel,
+            url,
+            fullText,
+            truncated,
+            blocked: false,
+            message: 'Message summary copied to clipboard',
+          };
         }
       }
     }
     const anchor = document.createElement('a');
     anchor.href = url;
     anchor.click();
-    return 'Copied summary & launched Messages (paste if blank)';
-  }
-
-  if (truncated) {
-    void copyToClipboard(fullText).catch(() => {});
+    return {
+      channel,
+      channelLabel,
+      url,
+      fullText,
+      truncated,
+      blocked: false,
+      message: 'Copied summary & launched Messages (paste if blank)',
+    };
   }
 
   if (channel === 'mailto') {
     const anchor = document.createElement('a');
     anchor.href = url;
     anchor.click();
-  } else {
-    window.open(url, '_blank', 'noopener,noreferrer');
+    return {
+      channel,
+      channelLabel,
+      url,
+      fullText,
+      truncated,
+      blocked: false,
+      message: 'Copied message & launched Mail App',
+    };
   }
 
-  return truncated
-    ? `Opened ${name} — full text copied to clipboard (press Ctrl+V)`
-    : `Opened ${name} compose draft`;
+  const popup = window.open(url, '_blank');
+  if (popup) {
+    try {
+      popup.opener = null;
+    } catch {
+      // Ignore cross-origin opener restriction.
+    }
+    return {
+      channel,
+      channelLabel,
+      url,
+      fullText,
+      truncated,
+      blocked: false,
+      message: truncated
+        ? `Opened ${channelLabel} — full text copied to clipboard`
+        : `Opened ${channelLabel} compose draft (backup copied)`,
+    };
+  }
+
+  return {
+    channel,
+    channelLabel,
+    url,
+    fullText,
+    truncated,
+    blocked: true,
+    message: `Popup blocked — copied message & opened preview for ${channelLabel}`,
+  };
 }

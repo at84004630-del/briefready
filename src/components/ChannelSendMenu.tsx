@@ -1,7 +1,8 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   ChevronDown,
   Copy,
+  Eye,
   ExternalLink,
   Mail,
   MessageCircle,
@@ -11,6 +12,7 @@ import {
 import type { ChannelMessageBundle, ExportChannel } from '../engine/exporters';
 import { usePopoverMenu } from '../hooks/usePopoverMenu';
 import { copyToClipboard, dispatchChannelExport } from '../utils/browser';
+import { type MessageFormatMode, SendMessagePreviewModal } from './SendMessagePreviewModal';
 
 interface ChannelSendMenuProps {
   label?: string;
@@ -37,11 +39,26 @@ export const ChannelSendMenu: React.FC<ChannelSendMenuProps> = ({
   onNotify,
 }) => {
   const { open, setOpen, alignRight, openUpward, wrapRef, triggerRef, toggle } = usePopoverMenu();
+  const [previewState, setPreviewState] = useState<{
+    open: boolean;
+    format: MessageFormatMode;
+    blockedLabel: string | null;
+  }>({ open: false, format: 'email', blockedLabel: null });
+
+  const openPreview = (format: MessageFormatMode = 'email', blockedLabel: string | null = null) => {
+    setOpen(false);
+    setPreviewState({ open: true, format, blockedLabel });
+  };
 
   const handleChannelClick = (channel: ExportChannel) => {
     setOpen(false);
-    void dispatchChannelExport(channel, bundle).then((msg) => {
-      onNotify(msg);
+    void dispatchChannelExport(channel, bundle).then((result) => {
+      onNotify(result.message);
+      if (result.blocked) {
+        const format: MessageFormatMode =
+          channel === 'whatsapp' ? 'whatsapp' : channel === 'sms' ? 'sms' : 'email';
+        setPreviewState({ open: true, format, blockedLabel: result.channelLabel });
+      }
     });
   };
 
@@ -84,6 +101,20 @@ export const ChannelSendMenu: React.FC<ChannelSendMenuProps> = ({
             <div className="send-menu-recipient">To: {bundle.recipientEmail}</div>
           )}
 
+          <button
+            type="button"
+            role="menuitem"
+            className="send-menu-item is-preview"
+            onClick={() => openPreview('email', null)}
+          >
+            <Eye size={13} />
+            <div className="send-menu-item-text">
+              <span>Preview &amp; Edit Message</span>
+              <span className="send-menu-hint">Check recipient, subject &amp; text</span>
+            </div>
+          </button>
+
+          <div className="send-menu-sep" role="separator" />
           <div className="send-menu-section">Email</div>
           {EMAIL_CHANNELS.map((ch) => (
             <button
@@ -149,6 +180,16 @@ export const ChannelSendMenu: React.FC<ChannelSendMenuProps> = ({
           </button>
         </div>
       )}
+
+      <SendMessagePreviewModal
+        open={previewState.open}
+        title={label === 'Send Brief' ? 'Preview & Send Brief' : `Preview & ${label}`}
+        bundle={bundle}
+        initialFormat={previewState.format}
+        blockedChannelLabel={previewState.blockedLabel}
+        onClose={() => setPreviewState((prev) => ({ ...prev, open: false }))}
+        onNotify={onNotify}
+      />
     </div>
   );
 };

@@ -453,6 +453,14 @@ export function useBriefWorkspace() {
     setImportModalOpen(true);
   };
 
+  const effectiveSourceMeta = useMemo(
+    () => ({
+      sender: sourceMeta.sender || analysis.envelope?.sender,
+      subject: sourceMeta.subject || analysis.envelope?.subject,
+    }),
+    [sourceMeta.sender, sourceMeta.subject, analysis.envelope?.sender, analysis.envelope?.subject]
+  );
+
   const highlightSpans = useMemo(() => buildHighlightSpans(analysis), [analysis]);
   const signedState = useMemo(
     () =>
@@ -563,8 +571,8 @@ export function useBriefWorkspace() {
         domainOverride,
         selectedCustomRubricId,
         sourceChannel,
-        sourceSender: sourceMeta.sender,
-        sourceSubject: sourceMeta.subject,
+        sourceSender: effectiveSourceMeta.sender,
+        sourceSubject: effectiveSourceMeta.subject,
         editedBrief,
         editedChecklist,
         editedQuestions,
@@ -583,7 +591,7 @@ export function useBriefWorkspace() {
     domainOverride,
     selectedCustomRubricId,
     sourceChannel,
-    sourceMeta,
+    effectiveSourceMeta,
     editedBrief,
     editedChecklist,
     editedQuestions,
@@ -1206,8 +1214,8 @@ export function useBriefWorkspace() {
         customRubric: activeCustomPack,
         customLibrary: customDomains,
         sourceChannel,
-        sourceSender: sourceMeta.sender,
-        sourceSubject: sourceMeta.subject,
+        sourceSender: effectiveSourceMeta.sender,
+        sourceSubject: effectiveSourceMeta.subject,
         editedBrief,
         editedChecklist,
         editedQuestions,
@@ -1462,7 +1470,7 @@ export function useBriefWorkspace() {
     handleExportSnapshot,
     handleImportSnapshotText,
     sourceChannel,
-    sourceMeta,
+    sourceMeta: effectiveSourceMeta,
     hybridConfig,
     setHybridConfig,
     hybridStatus,

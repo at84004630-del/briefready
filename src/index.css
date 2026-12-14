@@ -344,12 +344,17 @@ select {
   border: 1px solid var(--border);
   border-radius: 20px;
   box-shadow: var(--shadow-sheet);
+  overflow: visible;
+}
+
+.sheet.sheet-sticky {
   overflow: hidden;
 }
 
 .sheet-header {
   padding: 0.9rem 1.2rem;
   border-bottom: 1px solid var(--hairline);
+  border-radius: 20px 20px 0 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -378,6 +383,7 @@ select {
   gap: 0.35rem;
   border-radius: 999px;
   min-block-size: 32px;
+  text-decoration: none;
   font-size: 0.78rem;
   font-weight: 600;
   padding: 0.34rem 0.85rem;
@@ -714,6 +720,9 @@ select {
   padding: 0.2rem 0.62rem;
   border-radius: 999px;
   cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.32rem;
 }
 
 .filter-pill.active {
@@ -1551,6 +1560,29 @@ dialog.editorial-dialog::backdrop {
 .send-menu-item:hover,
 .send-menu-item:focus-visible {
   background: var(--surface-soft);
+}
+
+.send-menu-item.is-preview {
+  background: var(--emerald-soft);
+  color: var(--emerald);
+  margin-bottom: 0.15rem;
+}
+
+.send-menu-item.is-preview:hover,
+.send-menu-item.is-preview:focus-visible {
+  background: rgba(3, 79, 70, 0.12);
+}
+
+.send-preview-meta-grid {
+  display: grid;
+  grid-template-columns: minmax(190px, 1fr) minmax(220px, 1.3fr);
+  gap: 0.65rem;
+}
+
+@media (max-width: 600px) {
+  .send-preview-meta-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 .send-menu-item-text {

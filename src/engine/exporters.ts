@@ -703,28 +703,37 @@ export function buildFinalizedBriefBundle(
   baseline: BaselineSnapshot | null,
   sourceMeta?: { sender?: string; subject?: string }
 ): ChannelMessageBundle {
+  const cleanProjectName =
+    (brief.title || 'Project Brief').replace(/^Project Brief\s*[—-]\s*/i, '').trim() ||
+    'Project Brief';
+
   const meta = parseRecipientMeta(
     sourceMeta?.sender,
     sourceMeta?.subject,
-    `Scope Summary — ${brief.title || 'Project Brief'}`
+    `Project Brief — ${cleanProjectName}`
   );
 
   const openFields = brief.fields.filter((f) => f.isTbc || f.draftByBuilder);
-  const settledFields = brief.fields.filter((f) => !f.isTbc && !f.draftByBuilder);
+  const settledFields = brief.fields.filter(
+    (f) =>
+      !f.isTbc &&
+      !f.draftByBuilder &&
+      !(f.key === 'projectSummary' && /stay marked\s+"?To be confirmed"?/i.test(f.value))
+  );
 
   const statusLabel = baseline
     ? openFields.length === 0
-      ? `Locked Baseline v1${baseline.respondentName ? ` (Signed off by ${baseline.respondentName})` : ''}`
-      : `Baseline v1 Snapshot (${openFields.length} open item${openFields.length === 1 ? '' : 's'} TBC)`
+      ? `Agreed & Saved Plan${baseline.respondentName ? ` · Signed off by ${baseline.respondentName}` : ''}`
+      : `Saved Plan · ${openFields.length} item${openFields.length === 1 ? '' : 's'} still to confirm`
     : openFields.length === 0
-      ? 'Ready Scope Summary (pending final lock)'
-      : `Draft Scope Summary (${openFields.length} item${openFields.length === 1 ? '' : 's'} TBC)`;
+      ? 'Ready Project Brief'
+      : `Draft Project Brief · ${openFields.length} item${openFields.length === 1 ? '' : 's'} to confirm`;
 
   // 1. Plain-Text Email Profile
   const emailLines: string[] = [
     `Hi ${meta.firstName},`,
     '',
-    `Here is the finalized scope summary for ${brief.title || 'our project'} (${statusLabel}):`,
+    `Here is the project brief for ${cleanProjectName} (${statusLabel}):`,
     '',
   ];
 
@@ -821,7 +830,7 @@ export function buildFinalizedBriefBundle(
     timelineVal && !timelineVal.isTbc ? `Timeline: ${stripDraftSuffix(timelineVal.value)}` : '',
     budgetVal && !budgetVal.isTbc ? `Budget: ${stripDraftSuffix(budgetVal.value)}` : '',
     brief.exclusions.length > 0 ? `Excluded: ${brief.exclusions.map((e) => e.text).join(', ')}` : '',
-    openFields.length > 0 ? `Open TBC (${openFields.length}): ${openFields.map((f) => f.label).join(', ')}` : 'All scope checks confirmed.',
+    openFields.length > 0 ? `To confirm (${openFields.length}): ${openFields.map((f) => f.label).join(', ')}` : 'All key details confirmed.',
   ].filter(Boolean);
 
   return {
@@ -852,17 +861,17 @@ export function buildQuestionsBundle(
   const emailLines = [
     `Hi ${meta.firstName},`,
     '',
-    'Thanks for sharing your request. Before locking the v1 timeline and estimate, could you clarify these points?',
+    'Thanks for sharing your request. Before locking the project timeline and estimate, could you clarify these points?',
     '',
     ...active.map((q, idx) => `${idx + 1}. ${q.topic}: ${q.question}`),
     '',
-    'Once confirmed, we can lock the final brief and get started.',
+    'Once confirmed, we can save the agreed plan and get started.',
     '',
     'Best regards,',
   ];
 
   const chatLines = [
-    `Hi ${meta.firstName}, quick questions for *${briefTitle || 'your project'}* before we finalize v1:`,
+    `Hi ${meta.firstName}, quick questions for *${briefTitle || 'your project'}* before we finalize the plan:`,
     '',
     ...active.map((q, idx) => `${idx + 1}. *${q.topic}:* ${q.question}`),
   ];
@@ -914,30 +923,30 @@ export function buildShareLinkInviteBundle(
   const meta = parseRecipientMeta(
     sourceMeta?.sender,
     sourceMeta?.subject,
-    `Quick 60s sign-off: ${briefTitle || 'Project Scope v1'}`
+    `Quick 60s sign-off: ${briefTitle || 'Project Plan'}`
   );
   const itemsLabel =
     questionCount === 0
-      ? 'review the agreed scope summary & sign off'
-      : `confirm ${questionCount} quick scope choice${questionCount === 1 ? '' : 's'} (under 60 seconds)`;
+      ? 'review the agreed project plan & sign off'
+      : `confirm ${questionCount} quick project choice${questionCount === 1 ? '' : 's'} (under 60 seconds)`;
 
   const emailLines = [
     `Hi ${meta.firstName},`,
     '',
-    `Before we lock the final timeline and estimate for ${briefTitle || 'this project'}, could you open this quick sign-off link to ${itemsLabel}?`,
+    `Before we finalize the timeline and estimate for ${briefTitle || 'this project'}, could you open this quick sign-off link to ${itemsLabel}?`,
     '',
     shareUrl,
     ...(exclusions.length > 0
-      ? ['', `Also noted as out of scope for v1: ${exclusions.join(', ')}.`]
+      ? ['', `Also noted as excluded for now: ${exclusions.join(', ')}.`]
       : []),
     '',
-    'Once you submit your name, our Baseline v1 brief locks automatically.',
+    'Once you submit your name, the agreed plan saves automatically.',
     '',
     'Best,',
   ];
 
   const chatBody = [
-    `Hi ${meta.firstName}, could you tap through *${questionCount || 'our'} quick scope check${questionCount === 1 ? '' : 's'}* here to lock v1 for *${briefTitle || 'your project'}*? Takes <60s:`,
+    `Hi ${meta.firstName}, could you tap through *${questionCount || 'our'} quick sign-off check${questionCount === 1 ? '' : 's'}* here to confirm the plan for *${briefTitle || 'your project'}*? Takes <60s:`,
     shareUrl,
   ].join('\n');
 
@@ -952,6 +961,42 @@ export function buildShareLinkInviteBundle(
     chatBody,
     smsBody,
   };
+}
+
+function fitMessageBodyToComposeUrl(
+  fullText: string,
+  maxLen: number,
+  formatUrlWithBody: (rawBody: string) => string
+): string {
+  const notice = '\n\n...\n[Trimmed to fit link length — full message copied to clipboard]';
+  let lo = 0;
+  let hi = fullText.length;
+  let bestUrl = '';
+
+  while (lo <= hi) {
+    const mid = Math.floor((lo + hi) / 2);
+    const slice = fullText.slice(0, mid);
+    const lastNewline = slice.lastIndexOf('\n');
+    const cleanSlice =
+      lastNewline > mid * 0.6 ? slice.slice(0, lastNewline).trimEnd() : slice.trimEnd();
+    const candidate = `${cleanSlice}${notice}`;
+    const candidateUrl = formatUrlWithBody(candidate);
+
+    if (candidateUrl.length <= maxLen) {
+      bestUrl = candidateUrl;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+
+  if (bestUrl && lo > 120) {
+    return bestUrl;
+  }
+
+  return formatUrlWithBody(
+    'Full message copied to clipboard — press Ctrl+V (or Cmd+V) here to paste.'
+  );
 }
 
 export function buildChannelComposeUrl(
@@ -997,10 +1042,8 @@ export function buildChannelComposeUrl(
     return { url: primaryUrl, truncated: false, fullText };
   }
 
-  const fallbackBody =
-    'Full message copied to clipboard — press Ctrl+V (or Cmd+V) here to paste.';
   return {
-    url: formatUrlWithBody(fallbackBody),
+    url: fitMessageBodyToComposeUrl(fullText, maxLen, formatUrlWithBody),
     truncated: true,
     fullText,
   };
