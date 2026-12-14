@@ -26,8 +26,8 @@ export function assessAmbiguitySpread(
 
   const hasConfirmedFeature = findings.some((f) => f.status === 'Confirmed' && f.category === 'Feature');
 
-  let minimalInterpretation = '1 focused single-page / minimal v1 workflow with client-supplied assets';
-  let maximalInterpretation = 'Multi-screen custom build + CMS/integrations + copywriting & ongoing support';
+  let minimalInterpretation = '1 focused single-page starter build with client-supplied assets';
+  let maximalInterpretation = 'Multi-screen custom build, content tools, integrations & ongoing support';
 
   if (domain === 'saas') {
     minimalInterpretation = 'Single-role MVP flow with email auth and pre-existing API';
@@ -100,7 +100,7 @@ export function detectContradictions(
       id: `con-${idx++}`,
       title: 'Schedule vs. Functional Complexity Clash',
       severity: 'High',
-      detail: `Urgent schedule ("${timeConstraint.citation.quote}") conflicts with complex build requirement ("${heavyFeature.citation.quote}") unless v1 scope is trimmed.`,
+      detail: `Urgent schedule ("${timeConstraint.citation.quote}") conflicts with complex build requirement ("${heavyFeature.citation.quote}") unless first-phase scope is trimmed.`,
       quoteA: timeConstraint.citation,
       quoteB: heavyFeature.citation,
     });

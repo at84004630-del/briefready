@@ -225,7 +225,7 @@ export function extractConfirmedAndUnclear(rawText: string): AuditFinding[] {
           status: 'OutOfScope',
           category: 'Exclusion',
           title: `Explicitly excluded: ${citation.quote}`,
-          detail: `Client explicitly excluded "${citation.quote}" — keep out of deliverables and v1 estimates.`,
+          detail: `Client explicitly excluded "${citation.quote}" — keep out of deliverables and project estimates.`,
           citation,
           sourceEngine: 'deterministic',
         });
@@ -239,10 +239,10 @@ export function extractConfirmedAndUnclear(rawText: string): AuditFinding[] {
           status: 'Unclear',
           category: spec.category,
           title: `Tentative / unconfirmed ask: "${citation.quote}"`,
-          detail: `Mentioned as a question, "maybe", or Phase 2 idea rather than a committed v1 requirement.`,
+          detail: `Mentioned as a question, "maybe", or Phase 2 idea rather than a committed launch requirement.`,
           citation,
           decisionKey: spec.decisionKey,
-          suggestedQuestion: `You mentioned "${citation.quote}" tentatively — should this be locked into v1 scope or kept out for Phase 2?`,
+          suggestedQuestion: `You mentioned "${citation.quote}" tentatively — should this be included in this phase or saved for later?`,
           priority: 'P1',
           sourceEngine: 'deterministic',
         });

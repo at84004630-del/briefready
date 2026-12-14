@@ -74,6 +74,7 @@ interface ScopeCreepPanelProps {
   briefTitle?: string;
   sourceMeta?: { sender?: string; subject?: string };
   onLockBaseline: () => void;
+  onLockAndTryDemo?: () => void;
   onClearBaseline?: () => void;
   onTryDemo?: () => void;
   onBackToScope?: () => void;
@@ -90,6 +91,7 @@ export const ScopeCreepPanel: React.FC<ScopeCreepPanelProps> = ({
   briefTitle,
   sourceMeta,
   onLockBaseline,
+  onLockAndTryDemo,
   onClearBaseline,
   onTryDemo,
   onBackToScope,
@@ -158,6 +160,11 @@ export const ScopeCreepPanel: React.FC<ScopeCreepPanelProps> = ({
               <button type="button" className="btn btn-emerald" onClick={onLockBaseline}>
                 <Lock size={14} /> Save Current Project Plan →
               </button>
+              {onLockAndTryDemo && (
+                <button type="button" className="btn" onClick={onLockAndTryDemo}>
+                  <Play size={14} /> Save &amp; Try Sample Extra Request →
+                </button>
+              )}
               {onBackToScope && (
                 <button type="button" className="btn" onClick={onBackToScope}>
                   <ArrowLeft size={14} /> Back to 1. Check a Request

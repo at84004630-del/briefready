@@ -205,6 +205,8 @@ export const AuditPanel: React.FC<AuditPanelProps> = ({
     );
   }
 
+  const ambiguousCount = openFindings.filter((f) => f.status === 'Unclear').length;
+
   const verdictHeadline =
     remainingUnresolved === 0 && draftedCount === 0
       ? `All ${decisions.length} key scope checks are confirmed.`
@@ -212,7 +214,9 @@ export const AuditPanel: React.FC<AuditPanelProps> = ({
         ? `${settledCount} confirmed, ${draftedCount} drafted — ready for client sign-off.`
         : ambiguitySpread.riskLevel === 'High'
           ? `${remainingUnresolved} of ${decisions.length} scope decisions still missing — clarify before quoting.`
-          : `${settledCount} of ${decisions.length} checks settled — ${remainingUnresolved} quick decision${remainingUnresolved === 1 ? '' : 's'} left.`;
+          : ambiguousCount > 0
+            ? `${settledCount} of ${decisions.length} checks settled — ${remainingUnresolved} missing decision${remainingUnresolved === 1 ? '' : 's'} + ${ambiguousCount} unclear wording item${ambiguousCount === 1 ? '' : 's'}.`
+            : `${settledCount} of ${decisions.length} checks settled — ${remainingUnresolved} quick decision${remainingUnresolved === 1 ? '' : 's'} left.`;
 
   const verdictClass =
     remainingUnresolved === 0 && draftedCount === 0

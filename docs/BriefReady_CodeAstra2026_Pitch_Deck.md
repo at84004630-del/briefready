@@ -1,22 +1,22 @@
-# BriefReady — CodeAstra India 2026 Pitch Deck (12 Slides)
+# BriefReady — CodeAstra India 2026 Final Product Presentation (12 Slides)
 
-**Live Demo:** https://briefready-opal.vercel.app/  
-**GitHub Repository:** https://github.com/at84004630-del/briefready  
-**Artifact:** [`BriefReady_CodeAstra2026_Pitch_Deck.pdf`](BriefReady_CodeAstra2026_Pitch_Deck.pdf)
+- **Live Web App:** https://briefready-opal.vercel.app/
+- **GitHub Repository:** https://github.com/at84004630-del/briefready
+- **Presentation PDF:** [`BriefReady_CodeAstra2026_Pitch_Deck.pdf`](BriefReady_CodeAstra2026_Pitch_Deck.pdf)
 
 ---
 
-## Slide Structure & Speaker Narrative
+## Slide-by-Slide Outline
 
-1. **Slide 1 — Cover:** *BriefReady: Stop guessing what your client meant.* Introduces the zero-assumption scoping studio, live Vercel link, and GitHub repository.
-2. **Slide 2 — The Hook & Problem:** Real client intake starts with *"Build a modern website quickly."* Both manual guesswork and unconstrained AI fill missing details silently with false commitments.
-3. **Slide 3 — Why It Matters (Market Evidence):** Cites BetterBriefs × IPA (`78% vs 5%` clear brief perception gap; `33%` budget waste), PMI (`52%` scope creep; `47%` goal failure from poor requirements), and agency margin benchmarks (`40%–43%`).
-4. **Slide 4 — The BriefReady Solution:** Enforces the strict **Quote-or-TBC** contract paired with a live production screenshot (`https://briefready-opal.vercel.app/`).
-5. **Slide 5 — How It Works (5-Stage Pipeline):** Sanitize -> Extract & Negation Filter -> 9-Point Matrix -> 60s Client Card Sign-Off -> Baseline v1 Scope-Creep Shield.
-6. **Slide 6 — Live Walkthrough I (Audit & Exclusions):** Real multi-part `.eml` intake (`Priya Nair`) showing automatic signature/thread stripping, confirmed facts, strikethrough exclusions (`forum`, `WordPress`), and priority-first gaps.
-7. **Slide 7 — Live Walkthrough II (Brief, Checklist & Outreach):** Grounded inline-editable Brief (`To be confirmed` enforcement), Checklist gates, and Ask Client email builder.
-8. **Slide 8 — Client Card & Scope-Creep Shield:** One-tap stakeholder sign-off locking Baseline v1 plus follow-up diffing against `Apple Pay` additions and re-introduced exclusions (`WordPress`).
-9. **Slide 9 — Technical Architecture & Quote Verification Gate:** Browser-local speed (`<10ms`) by default + optional Gemini cascade guarded by local PII redaction and deterministic verbatim-quote verification.
-10. **Slide 10 — Target Audience & Competitive Edge:** Freelancers, small agencies (2–25 people), and non-technical clients compared cleanly against raw LLMs and generic form builders.
-11. **Slide 11 — Engineering Quality, CI & Verification:** Strict TypeScript (`tsc --noEmit`), `15/15` Vitest unit tests, GitHub Actions Ubuntu CI, Playwright E2E across desktop and `390px` mobile, and Vercel production deployment.
-12. **Slide 12 — Summary & Submission Links:** Direct judge checklist with live Vercel URL, public GitHub repository, documentation links, and CodeAstra 2026 stack disclosure.
+1. **Slide 1 — Cover:** *Stop guessing what your client meant.* Overview of BriefReady, live link, public GitHub URL, 1-click Demo Studio login preview.
+2. **Slide 2 — The Problem:** Real client intake (*"Build a modern website quickly"*) and two failure modes: silent builder guesswork vs unconstrained AI hallucinations.
+3. **Slide 3 — Industry Evidence:** BetterBriefs × IPA (`78% vs 5%` brief perception gap, `33%` rework budget waste) and PMI (`52%` scope creep, `47%` missed goals).
+4. **Slide 4 — Core Design & Workflow:** 5-step self-guided journey with anti-hallucination verbatim-quote gate and client-side PII masking.
+5. **Slide 5 — Live Product Showcase I:** Interactive quote highlights (`Focus Risks` vs `All Quotes`), gap clarity breakdown, and inline quick answers.
+6. **Slide 6 — Live Product Showcase II:** Grounded Final Brief with quote proof, 7 exports (Brief PDF, Editable 16:9 Slide Deck PDF, Word `.doc`, `.md`, `.txt`, Print, `.briefready.json`), and reliable `Send Brief`.
+7. **Slide 7 — Round-2 Improvements 1 & 2 Delivered:** Hosted `/card/<token>` mobile client sign-off links (`@vercel/blob`) + server-side `/api/webhook-push` SSRF-safe relay & `/api/analyze-hybrid` Gemini/Groq cascade.
+8. **Slide 8 — Improvement 3, Extra-Work Shield & Login:** Portable `.briefready.json` backups, custom 9-point domain checklists, 1-click Extra-Work Shield (`2. Check Extra Work`), and HMAC `HttpOnly` auth session (`GOOGLE_CLIENT_ID` readiness declared clearly).
+9. **Slide 9 — Technical Architecture:** Browser deterministic core + document/PDF writers + Web-Standard Vercel serverless APIs + Vite API middleware parity.
+10. **Slide 10 — Testing & Reliability:** Strict TypeScript (`0` errors), 10 Vitest suites / 67 passing assertions (including bad-input, XSS, double-submit `409`, and SSRF checks), GitHub Actions CI, and desktop + `390x844` mobile Playwright E2E validation (`0px` overflow).
+11. **Slide 11 — Product Roadmap:** Cloud team workspace sync, Stripe kickoff deposits + e-sign receipts on `/card/<token>`, and bi-directional Linear/Jira sprint issue sync.
+12. **Slide 12 — Judge Quick-Test Guide & Links:** 45-second 4-step evaluation checklist, demo login credentials (`demo@briefready.app` / `BriefReady#2026`), live app URL, and public repository link.

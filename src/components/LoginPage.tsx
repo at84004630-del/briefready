@@ -204,12 +204,6 @@ export const LoginPage: React.FC<LoginPageProps> = ({
     });
   };
 
-  const handleUnconfiguredGoogleClick = () => {
-    onSetError(
-      'Google Sign-In connects once GOOGLE_CLIENT_ID is added to Vercel Project Settings (OAuth Web Client). Use the Demo Account right below for instant full studio access.'
-    );
-  };
-
   return (
     <div className="auth-shell">
       <div className="auth-frame">
@@ -359,12 +353,12 @@ export const LoginPage: React.FC<LoginPageProps> = ({
               ) : (
                 <button
                   type="button"
-                  className="auth-google-btn"
-                  disabled={busy}
-                  onClick={handleUnconfiguredGoogleClick}
+                  className="auth-google-btn is-unconfigured"
+                  disabled
+                  title="Add GOOGLE_CLIENT_ID in Vercel Project Settings to activate Google OAuth Sign-In"
                 >
                   <GoogleColorMark />
-                  <span>Continue with Google</span>
+                  <span>Google Sign-In · Requires GOOGLE_CLIENT_ID env var</span>
                 </button>
               )}
             </div>

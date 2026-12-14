@@ -642,6 +642,7 @@ function AuthenticatedStudio({ user, onSignOut }: AuthenticatedStudioProps) {
                 briefTitle={ws.editedBrief.title}
                 sourceMeta={ws.sourceMeta}
                 onLockBaseline={() => ws.handleLockBaseline()}
+                onLockAndTryDemo={ws.handleLockAndTryScopeCreepDemo}
                 onClearBaseline={ws.handleClearBaseline}
                 onTryDemo={ws.handleLoadScopeCreepDemo}
                 onBackToScope={() => ws.setAppMode('scope')}

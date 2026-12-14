@@ -243,19 +243,19 @@ export const DECISION_CATALOG: Array<{
     key: 'scope_pages',
     label: 'Pages & Deliverable Scope',
     missingTitle: 'Page / screen count & sitemap missing',
-    missingDetail: 'The request does not state how many pages, screens, or core sections are required in v1.',
+    missingDetail: 'The request does not state how many pages, screens, or core sections are required for launch.',
     priority: 'P1',
     defaultQuestion:
-      'How many pages or core screens are needed in v1, and what should each page cover (e.g., Home, About, Services, Contact)?',
+      'How many pages or core screens are needed for launch, and what should each page cover (e.g., Home, About, Services, Contact)?',
   },
   {
     key: 'functionality',
     label: 'Core Functionality',
     missingTitle: 'Required interactive functionality missing',
-    missingDetail: 'The request does not state what users must be able to do (forms, booking, login, checkout, CMS, search, etc.).',
+    missingDetail: 'The request does not state what users must be able to do (forms, booking, login, checkout, content editing, search, etc.).',
     priority: 'P1',
     defaultQuestion:
-      'What must the site or product actively do for users (e.g., contact form, appointment booking, user login, payments, or CMS editing)?',
+      'What must the site or product actively do for users (e.g., contact form, appointment booking, user login, payments, or editable pages)?',
   },
   {
     key: 'content_ownership',
@@ -306,10 +306,10 @@ export const DECISION_CATALOG: Array<{
     key: 'tech_hosting',
     label: 'Platform, Tech Stack & Hosting',
     missingTitle: 'Tech platform, domain & hosting owner missing',
-    missingDetail: 'Does not specify preferred CMS/stack, domain registrar access, or where the project will be hosted.',
+    missingDetail: 'Does not specify preferred platform or stack, domain access, or where the project will be hosted.',
     priority: 'P3',
     defaultQuestion:
-      'Do you have a preferred platform/CMS or tech stack, and who owns the domain name and hosting account?',
+      'Do you have a preferred platform or tech stack, and who owns the domain name and hosting account?',
   },
   {
     key: 'maintenance_revisions',

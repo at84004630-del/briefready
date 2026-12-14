@@ -449,6 +449,7 @@ export function useBriefWorkspace(userId?: string) {
     checkedAtIso: string;
   } | null>(null);
   const checkShareInFlightRef = useRef<Promise<void> | null>(null);
+  const createShareInFlightRef = useRef<boolean>(false);
 
   const resetShareCardSession = () => {
     setActiveShareCard(null);
@@ -886,6 +887,15 @@ export function useBriefWorkspace(userId?: string) {
     showToast('Loaded sample project — inspect extra requests & ready reply on the right');
   };
 
+  const handleLockAndTryScopeCreepDemo = () => {
+    handleLockBaseline();
+    if (!followUpMsg.trim()) {
+      setFollowUpMsg(DEMO_FOLLOW_UP_MSG);
+    }
+    setAppMode('followup');
+    showToast('Saved current plan and loaded a sample client follow-up');
+  };
+
   const handleDecisionCardSubmit = (submission: ClientSubmission, shareToken?: string) => {
     const { updatedBrief, updatedChecklist, resolvedKeys } = applyClientSubmission(
       editedBrief,
@@ -944,6 +954,8 @@ export function useBriefWorkspace(userId?: string) {
   );
 
   const handleCreateShareCard = async () => {
+    if (createShareInFlightRef.current) return;
+    createShareInFlightRef.current = true;
     setShareCardError(null);
     setShareCheckFeedback(null);
     setShareCardBusy(true);
@@ -971,6 +983,7 @@ export function useBriefWorkspace(userId?: string) {
       setShareCardError(msg);
       showToast(msg);
     } finally {
+      createShareInFlightRef.current = false;
       setShareCardBusy(false);
     }
   };
@@ -1544,6 +1557,7 @@ export function useBriefWorkspace(userId?: string) {
     toggleQuestionForDecision,
     handleDropFile,
     handleLockBaseline,
+    handleLockAndTryScopeCreepDemo,
     handleClearBaseline,
     handleLoadScopeCreepDemo,
     handleDecisionCardSubmit,
