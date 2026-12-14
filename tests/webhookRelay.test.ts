@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { analyzeProjectRequest } from '../src/engine/analyzer';
 import { exportWebhookPayload } from '../src/engine/exporters';
+import { pushWebhookViaRelay, RelayApiError } from '../src/services/relayApi';
 import { createRateLimiter } from '../api/_lib/rateLimiter';
 import {
   detectWebhookProvider,
@@ -42,17 +43,22 @@ describe('Zero-CORS Webhook Relay (/api/webhook-push)', () => {
     expect(isBlockedIp('169.254.169.254')).toBe(true);
     expect(isBlockedIp('::1')).toBe(true);
     expect(isBlockedIp('fe80::1')).toBe(true);
+    expect(isBlockedIp('febf::1234')).toBe(true);
+    expect(isBlockedIp('fc00::1')).toBe(true);
+    expect(isBlockedIp('ff02::1')).toBe(true);
     expect(isBlockedIp('::ffff:7f00:1')).toBe(true);
     expect(isBlockedIp('::ffff:a9fe:a9fe')).toBe(true);
     expect(isBlockedIp('8.8.8.8')).toBe(false);
 
     const blockedUrls = [
       'http://hooks.slack.com/services/T00/B00/XX',
+      'https://hooks.slack.com:8443/services/T00/B00/XX',
       'https://user:pass@hooks.slack.com/services/T00/B00/XX',
       'https://localhost/webhook',
       'https://127.0.0.1:8443/hook',
       'https://169.254.169.254/latest/meta-data/',
       'https://[::ffff:7f00:1]/admin',
+      'https://[febf::1]/admin',
       'https://internal.service.local/hook',
     ];
 
@@ -202,5 +208,87 @@ describe('Zero-CORS Webhook Relay (/api/webhook-push)', () => {
     );
     expect(r3.status).toBe(429);
     expect(r3.headers.get('Retry-After')).toBeTruthy();
+  });
+
+  it('formats Discord embeds, forwards Bearer tokens for custom endpoints, handles timeouts (504), and wires pushWebhookViaRelay errors cleanly', async () => {
+    const lookupHost = async () => [{ address: '54.230.10.20', family: 4 }];
+    let discordBody = '';
+    const discordRes = await handleWebhookPushRequest(
+      makeJsonReq({
+        targetUrl: 'https://discord.com/api/webhooks/12345/abcdef',
+        payload: samplePackage,
+        isTest: true,
+      }),
+      {
+        lookupHost,
+        fetchImpl: async (_url, init) => {
+          discordBody = String(init?.body ?? '');
+          return new Response(null, { status: 204 });
+        },
+        rateLimiter: createRateLimiter({ limit: 10, windowMs: 60_000 }),
+      }
+    );
+    expect(discordRes.status).toBe(200);
+    const discordParsed = JSON.parse(discordBody);
+    expect(discordParsed.content).toContain('[TEST]');
+    expect(Array.isArray(discordParsed.embeds)).toBe(true);
+
+    let customAuth = '';
+    const relayOk = await pushWebhookViaRelay(
+      {
+        targetUrl: 'https://automation.partner.example/briefready',
+        payload: samplePackage,
+        authToken: 'custom-secret-token',
+      },
+      async (url, init) => {
+        expect(url).toBe('/api/webhook-push');
+        return handleWebhookPushRequest(
+          new Request('https://briefready.example.com/api/webhook-push', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '203.0.113.5' },
+            body: String(init?.body ?? ''),
+          }),
+          {
+            lookupHost,
+            fetchImpl: async (_u, upInit) => {
+              customAuth = (upInit?.headers as Record<string, string>).Authorization;
+              return new Response('accepted', { status: 202 });
+            },
+            rateLimiter: createRateLimiter({ limit: 10, windowMs: 60_000 }),
+          }
+        );
+      }
+    );
+    expect(relayOk.ok).toBe(true);
+    expect(relayOk.provider).toBe('generic');
+    expect(customAuth).toBe('Bearer custom-secret-token');
+
+    // Timeout -> 504 -> RelayApiError
+    await expect(
+      pushWebhookViaRelay(
+        {
+          targetUrl: 'https://hooks.n8n.cloud/webhook/test',
+          payload: samplePackage,
+        },
+        async (_url, init) =>
+          handleWebhookPushRequest(
+            new Request('https://briefready.example.com/api/webhook-push', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '203.0.113.6' },
+              body: String(init?.body ?? ''),
+            }),
+            {
+              lookupHost,
+              fetchImpl: async () => {
+                const err = new Error('The operation aborted due to timeout');
+                err.name = 'TimeoutError';
+                throw err;
+              },
+              rateLimiter: createRateLimiter({ limit: 10, windowMs: 60_000 }),
+            }
+          )
+      )
+    ).rejects.toMatchObject({ name: 'RelayApiError', status: 504 });
+    expect(RelayApiError).toBeDefined();
   });
 });

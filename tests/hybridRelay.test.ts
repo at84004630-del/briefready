@@ -206,4 +206,72 @@ describe('Keyless Hybrid AI Relay & Quote Gate (/api/analyze-hybrid)', () => {
     expect(relayCalls).toBe(1);
     expect(cachedOutcome.status).toBe('active');
   });
+
+  it('parses fenced model_output steps, surfaces 429 rate-limit & 504 timeout states cleanly, and preserves deterministic audit', async () => {
+    clearHybridSessionCache();
+
+    // 1. Parse steps[].model_output markdown-fenced JSON response
+    const stepsRes = await handleAnalyzeHybridRequest(
+      makeHybridReq({
+        text: 'Please migrate our legacy CRM export by November 15 before SOC2 review.',
+        domain: 'internal_tool',
+      }),
+      {
+        apiKey: 'mock-server-key',
+        rateLimiter: createRateLimiter({ limit: 5, windowMs: 60_000 }),
+        fetchImpl: async () =>
+          new Response(
+            JSON.stringify({
+              steps: [
+                {
+                  type: 'model_output',
+                  content: [
+                    {
+                      type: 'text',
+                      text: '```json\n{"claims":[{"status":"Confirmed","category":"Timeline","title":"SOC2 deadline milestone","detail":"Anchored to SOC2 review.","exact_verbatim_quote":"before SOC2 review","decisionKey":"timeline_dates"}]}\n```',
+                    },
+                  ],
+                },
+              ],
+            }),
+            { status: 200 }
+          ),
+      }
+    );
+    expect(stepsRes.status).toBe(200);
+    const stepsJson = await stepsRes.json();
+    expect(stepsJson.claims).toHaveLength(1);
+    expect(stepsJson.claims[0].title).toBe('SOC2 deadline milestone');
+
+    // 2. Rate-limited response (429) surfaces status='rate_limited' with deterministic fallback preserved
+    const rateLimited = await analyzeWithHybridCascadeDetailed(
+      'We need a multi-region analytics dashboard with SSO and exportable CSV audit trails.',
+      { domain: 'saas' },
+      { enabled: true },
+      {
+        fetchImpl: async () =>
+          new Response(JSON.stringify({ error: 'Rate limit exceeded' }), {
+            status: 429,
+            headers: { 'Retry-After': '30' },
+          }),
+      }
+    );
+    expect(rateLimited.status).toBe('rate_limited');
+    expect(rateLimited.result.engineMode).toBe('deterministic');
+    expect(rateLimited.result.rawRequest).toContain('analytics dashboard');
+
+    // 3. Server 503 surfaces status='unconfigured' cleanly
+    const unconfigured = await analyzeWithHybridCascadeDetailed(
+      'Build an e-commerce storefront with Stripe checkout and product variant filters by June 10.',
+      { domain: 'ecommerce' },
+      { enabled: true },
+      {
+        fetchImpl: async () =>
+          new Response(JSON.stringify({ error: 'Missing GEMINI_API_KEY' }), { status: 503 }),
+      }
+    );
+    expect(unconfigured.status).toBe('unconfigured');
+    expect(unconfigured.message).toContain('GEMINI_API_KEY');
+    expect(unconfigured.result.engineMode).toBe('deterministic');
+  });
 });

@@ -66,15 +66,17 @@ export function isBlockedIp(rawAddress: string): boolean {
   if (version !== 6) return true;
 
   if (cleaned === '::' || cleaned === '::1') return true;
-  if (cleaned.startsWith('fe80:') || cleaned.startsWith('fe90:') || cleaned.startsWith('fea0:') || cleaned.startsWith('feb0:')) {
-    return true; // fe80::/10 link-local
+
+  const firstGroup = cleaned.split(':')[0];
+  if (firstGroup) {
+    const word = Number.parseInt(firstGroup, 16);
+    if (Number.isFinite(word)) {
+      if ((word & 0xffc0) === 0xfe80) return true; // fe80::/10 link-local
+      if ((word & 0xfe00) === 0xfc00) return true; // fc00::/7 unique local address
+      if ((word & 0xff00) === 0xff00) return true; // ff00::/8 multicast
+    }
   }
-  if (cleaned.startsWith('fc') || cleaned.startsWith('fd')) {
-    return true; // fc00::/7 unique local address
-  }
-  if (cleaned.startsWith('ff')) {
-    return true; // ff00::/8 multicast
-  }
+
   const mappedV4 = extractMappedIpv4FromIpv6(cleaned);
   if (mappedV4) return isBlockedIpv4(mappedV4);
 
@@ -163,7 +165,10 @@ export function detectWebhookProvider(url: URL): WebhookProvider {
   return 'generic';
 }
 
-function buildPlainAuditDigest(pkg: BriefReadyWebhookPackage): string {
+function buildPlainAuditDigest(pkg: BriefReadyWebhookPackage, isTest = false): string {
+  const readiness = pkg.readinessPct ?? 0;
+  const settled = pkg.decisionsSettled ?? '0/9';
+  const tbcRemaining = pkg.tbcFieldsRemaining ?? 0;
   const confirmedLines = (pkg.confirmedRequirements ?? [])
     .slice(0, 6)
     .map((c) => `- ${c.title} ("${c.quote}")`);
@@ -176,9 +181,10 @@ function buildPlainAuditDigest(pkg: BriefReadyWebhookPackage): string {
     .slice(0, 5)
     .map((q) => `- *${q.topic}:* ${q.question}`);
 
+  const prefix = isTest ? '[TEST] ' : '';
   return [
-    `*BriefReady Scope Audit — ${pkg.brief?.title || 'Project Scope v1'}*`,
-    `Readiness: ${pkg.readinessPct}% (${pkg.decisionsSettled} checks) · Unsettled fields: ${pkg.tbcFieldsRemaining} · Baseline v1: ${pkg.baselineLocked ? 'Locked' : 'Draft'}`,
+    `*${prefix}BriefReady Scope Audit — ${pkg.brief?.title || 'Project Scope v1'}*`,
+    `Readiness: ${readiness}% (${settled} checks) · Unsettled fields: ${tbcRemaining} · Baseline v1: ${pkg.baselineLocked ? 'Locked' : 'Draft'}`,
     confirmedLines.length ? `\n*Confirmed Requirements:*\n${confirmedLines.join('\n')}` : '',
     riskLines.length ? `\n*TBC Risks & Gaps:*\n${riskLines.join('\n')}` : '',
     questionLines.length ? `\n*Open Client Questions:*\n${questionLines.join('\n')}` : '',
@@ -192,14 +198,17 @@ export function formatWebhookDelivery(
   provider: WebhookProvider,
   reqData: WebhookPushRequest
 ): { ok: true; headers: Record<string, string>; body: string } | { ok: false; status: number; error: string } {
-  const { payload, authToken, linearTeamId } = reqData;
+  const { payload, authToken, linearTeamId, isTest } = reqData;
+  const readiness = payload.readinessPct ?? 0;
+  const settled = payload.decisionsSettled ?? '0/9';
+  const tbcRemaining = payload.tbcFieldsRemaining ?? 0;
   const headers: Record<string, string> = {
     'Content-Type': 'application/json; charset=utf-8',
     'User-Agent': 'BriefReady-Relay/1.0',
   };
 
   if (provider === 'slack') {
-    const digest = buildPlainAuditDigest(payload);
+    const digest = buildPlainAuditDigest(payload, Boolean(isTest));
     return {
       ok: true,
       headers,
@@ -210,14 +219,14 @@ export function formatWebhookDelivery(
             type: 'header',
             text: {
               type: 'plain_text',
-              text: `BriefReady: ${(payload.brief?.title || 'Project Scope').slice(0, 120)}`,
+              text: `${isTest ? '[TEST] ' : ''}BriefReady: ${(payload.brief?.title || 'Project Scope').slice(0, 110)}`,
             },
           },
           {
             type: 'section',
             fields: [
-              { type: 'mrkdwn', text: `*Readiness:*\n${payload.readinessPct}% (${payload.decisionsSettled})` },
-              { type: 'mrkdwn', text: `*Baseline v1:*\n${payload.baselineLocked ? 'Locked' : 'Draft'} · ${payload.tbcFieldsRemaining} TBC` },
+              { type: 'mrkdwn', text: `*Readiness:*\n${readiness}% (${settled})` },
+              { type: 'mrkdwn', text: `*Baseline v1:*\n${payload.baselineLocked ? 'Locked' : 'Draft'} · ${tbcRemaining} TBC` },
             ],
           },
           {
@@ -230,12 +239,12 @@ export function formatWebhookDelivery(
   }
 
   if (provider === 'discord') {
-    const digest = buildPlainAuditDigest(payload).slice(0, 1800);
+    const digest = buildPlainAuditDigest(payload, Boolean(isTest)).slice(0, 1800);
     return {
       ok: true,
       headers,
       body: JSON.stringify({
-        content: `**BriefReady Audit — ${payload.brief?.title || 'Project Scope v1'}** (${payload.readinessPct}% clear)`,
+        content: `**${isTest ? '[TEST] ' : ''}BriefReady Audit — ${payload.brief?.title || 'Project Scope v1'}** (${readiness}% clear)`,
         embeds: [
           {
             title: payload.brief?.title || 'Project Scope v1',
