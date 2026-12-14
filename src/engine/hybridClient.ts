@@ -217,12 +217,14 @@ export async function analyzeWithHybridCascadeDetailed(
     }
     runtime.signal.addEventListener('abort', abortFromCaller, { once: true });
   }
-  const timer = setTimeout(() => controller.abort(), config.timeoutMs ?? 9000);
+  const timer = setTimeout(() => controller.abort(), config.timeoutMs ?? 14000);
   const fetchImpl = runtime.fetchImpl ?? fetch;
 
   try {
     const isDirectGemini = endpoint === directGeminiUrl && Boolean(userApiKey);
     const isDirectGroq = endpoint === DIRECT_GROQ_ENDPOINT && Boolean(userApiKey);
+    const resolvedGemini = resolveGeminiModel(model);
+    const resolvedGroq = resolveGroqModel(model);
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
     if (isDirectGemini) {
       headers['x-goog-api-key'] = userApiKey;
@@ -241,12 +243,13 @@ export async function analyzeWithHybridCascadeDetailed(
           generationConfig: {
             responseMimeType: 'application/json',
             temperature: 0.1,
-            maxOutputTokens: 1800,
+            maxOutputTokens: 2400,
+            ...(resolvedGemini.includes('2.5-pro') ? {} : { thinkingConfig: { thinkingBudget: 0 } }),
           },
         })
       : isDirectGroq
         ? JSON.stringify({
-            model: resolveGroqModel(model),
+            model: resolvedGroq,
             messages: [
               {
                 role: 'system',
@@ -256,8 +259,9 @@ export async function analyzeWithHybridCascadeDetailed(
               { role: 'user', content: buildHybridExtractionPrompt(redactedText, baseResult.domain) },
             ],
             response_format: { type: 'json_object' },
+            ...(resolvedGroq.startsWith('openai/gpt-oss') ? { reasoning_effort: 'low' } : {}),
             temperature: 0.1,
-            max_tokens: 1500,
+            max_tokens: 4096,
           })
         : JSON.stringify({
             text: redactedText,

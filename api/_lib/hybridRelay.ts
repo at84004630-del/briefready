@@ -14,6 +14,7 @@ import { createRateLimiter, rateLimitResponse, type RateLimiter } from './rateLi
 const MAX_HYBRID_BODY_BYTES = 24_576;
 const MAX_REQUEST_CHARS = 12_000;
 const UPSTREAM_TIMEOUT_MS = 9_000;
+const PRIMARY_WITH_FALLBACK_TIMEOUT_MS = 5_500;
 const GROQ_CHAT_ENDPOINT = 'https://api.groq.com/openai/v1/chat/completions';
 
 const defaultHybridLimiter = createRateLimiter({ limit: 15, windowMs: 60_000 });
@@ -78,11 +79,13 @@ function buildProviderChain(
 async function invokeUpstreamProvider(
   target: ProviderTarget,
   prompt: string,
-  fetchImpl: typeof fetch
+  fetchImpl: typeof fetch,
+  timeoutMs = UPSTREAM_TIMEOUT_MS
 ): Promise<
   | { ok: true; claims: ReturnType<typeof extractClaimsFromApiResponse>; modelUsed: string }
   | { ok: false; status: number; isTimeout: boolean; error: string }
 > {
+  const isGptOss = target.provider === 'groq' && target.modelUsed.startsWith('openai/gpt-oss');
   const headers: Record<string, string> =
     target.provider === 'groq'
       ? {
@@ -94,6 +97,15 @@ async function invokeUpstreamProvider(
           'Content-Type': 'application/json',
           'x-goog-api-key': target.apiKey,
         };
+
+  const geminiGenConfig: Record<string, unknown> = {
+    responseMimeType: 'application/json',
+    temperature: 0.1,
+    maxOutputTokens: 2400,
+  };
+  if (target.provider === 'gemini' && !target.modelUsed.includes('2.5-pro')) {
+    geminiGenConfig.thinkingConfig = { thinkingBudget: 0 };
+  }
 
   const requestBody =
     target.provider === 'groq'
@@ -108,16 +120,13 @@ async function invokeUpstreamProvider(
             { role: 'user', content: prompt },
           ],
           response_format: { type: 'json_object' },
+          ...(isGptOss ? { reasoning_effort: 'low' } : {}),
           temperature: 0.1,
-          max_tokens: 2400,
+          max_tokens: 4096,
         }
       : {
           contents: [{ role: 'user', parts: [{ text: prompt }] }],
-          generationConfig: {
-            responseMimeType: 'application/json',
-            temperature: 0.1,
-            maxOutputTokens: 1800,
-          },
+          generationConfig: geminiGenConfig,
         };
 
   try {
@@ -125,7 +134,7 @@ async function invokeUpstreamProvider(
       method: 'POST',
       headers,
       body: JSON.stringify(requestBody),
-      signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeoutMs),
     });
 
     if (!upstream.ok) {
@@ -206,8 +215,11 @@ export async function handleAnalyzeHybridRequest(
   const startedAt = Date.now();
   let lastFailure: { status: number; isTimeout: boolean; error: string } | null = null;
 
-  for (const target of chain) {
-    const attempt = await invokeUpstreamProvider(target, prompt, fetchImpl);
+  for (let i = 0; i < chain.length; i++) {
+    const target = chain[i];
+    const hasNext = i < chain.length - 1;
+    const perTargetTimeout = hasNext ? PRIMARY_WITH_FALLBACK_TIMEOUT_MS : UPSTREAM_TIMEOUT_MS;
+    const attempt = await invokeUpstreamProvider(target, prompt, fetchImpl, perTargetTimeout);
     if (attempt.ok) {
       const payload: HybridRelayResponse = {
         ok: true,
