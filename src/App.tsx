@@ -6,6 +6,7 @@ import {
   Eraser,
   FileCheck2,
   FolderOpen,
+  LogOut,
   Pencil,
   Play,
   Send,
@@ -16,6 +17,8 @@ import {
 } from 'lucide-react';
 import { SAMPLE_REQUESTS } from './engine/samples';
 import type { SourceChannel } from './engine/types';
+import type { AuthUser } from './shared/authTypes';
+import { useAuthSession } from './hooks/useAuthSession';
 import { useBriefWorkspace } from './hooks/useBriefWorkspace';
 import { VerbatimViewer } from './components/VerbatimViewer';
 import { AuditPanel } from './components/AuditPanel';
@@ -27,6 +30,7 @@ import { DecisionCardView } from './components/DecisionCardView';
 import { ScopeCreepPanel } from './components/ScopeCreepPanel';
 import { SlideDeckModal } from './components/SlideDeckModal';
 import { CustomRubricModal } from './components/CustomRubricModal';
+import { LoginPage } from './components/LoginPage';
 
 const CHANNEL_LABELS: Record<SourceChannel, string> = {
   manual: 'Pasted',
@@ -43,8 +47,21 @@ const SHORT_SAMPLE_LABELS: Record<string, string> = {
   'email-thread-bakery': 'Email w/ Signature',
 };
 
-export function App() {
-  const ws = useBriefWorkspace();
+function getUserInitials(user: AuthUser): string {
+  const parts = (user.name || user.email).trim().split(/\s+/);
+  if (parts.length >= 2) {
+    return `${parts[0][0] ?? ''}${parts[1][0] ?? ''}`.toUpperCase();
+  }
+  return (user.name || user.email).slice(0, 2).toUpperCase();
+}
+
+interface AuthenticatedStudioProps {
+  user: AuthUser;
+  onSignOut: () => Promise<void>;
+}
+
+function AuthenticatedStudio({ user, onSignOut }: AuthenticatedStudioProps) {
+  const ws = useBriefWorkspace(user.sub);
   const [isDragOver, setIsDragOver] = useState(false);
   const [draftInput, setDraftInput] = useState('');
   const [editingRequest, setEditingRequest] = useState(false);
@@ -187,6 +204,30 @@ export function App() {
                 <Send size={13} /> 60s Client Sign-Off
               </button>
             )}
+            <div className="user-chip" title={`${user.email} (${user.provider === 'google' ? 'Google' : 'Demo'})`}>
+              {user.avatarUrl ? (
+                <img
+                  src={user.avatarUrl}
+                  alt=""
+                  className="user-avatar"
+                  referrerPolicy="no-referrer"
+                />
+              ) : (
+                <span className="user-avatar-fallback" aria-hidden="true">
+                  {getUserInitials(user)}
+                </span>
+              )}
+              <span className="user-chip-name">{user.name}</span>
+              <button
+                type="button"
+                className="user-signout-btn"
+                onClick={() => void onSignOut()}
+                aria-label="Sign out"
+                title="Sign out"
+              >
+                <LogOut size={13} />
+              </button>
+            </div>
           </div>
         </div>
       </header>
@@ -713,6 +754,47 @@ export function App() {
         </div>
       )}
     </div>
+  );
+}
+
+export function App() {
+  const auth = useAuthSession();
+
+  if (auth.loading) {
+    return (
+      <div className="auth-loading-shell" role="status" aria-label="Loading BriefReady">
+        <div className="auth-loading-card">
+          <div className="brand-mark" aria-hidden="true">
+            <FileCheck2 size={16} />
+          </div>
+          <div className="brand-title">
+            Brief<span className="brand-serif">Ready</span>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (!auth.user) {
+    return (
+      <LoginPage
+        busy={auth.busy}
+        googleClientId={auth.googleClientId}
+        error={auth.error}
+        onDemoLogin={auth.signInDemo}
+        onGoogleLogin={auth.signInGoogle}
+        onClearError={auth.clearError}
+        onSetError={auth.setErrorMessage}
+      />
+    );
+  }
+
+  return (
+    <AuthenticatedStudio
+      key={auth.user.sub}
+      user={auth.user}
+      onSignOut={auth.signOut}
+    />
   );
 }
 

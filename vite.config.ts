@@ -1,5 +1,6 @@
 import { defineConfig, loadEnv, type Connect } from 'vite';
 import react from '@vitejs/plugin-react';
+import { handleAuthActionRequest } from './api/_lib/authHandler';
 import {
   extractTokenFromUrl,
   handleCreateCardRequest,
@@ -24,9 +25,10 @@ function attachApiMiddleware(
   middlewares.use(async (req, res, next) => {
     const reqUrl = req.url ?? '/';
     const isCardRoute = reqUrl.startsWith('/api/cards');
+    const isAuthRoute = /^\/api\/auth\/([a-z-]+)\/?(\?.*)?$/i.test(reqUrl);
     const isWebhookRoute = /^\/api\/webhook-push\/?(\?.*)?$/.test(reqUrl);
     const isHybridRoute = /^\/api\/analyze-hybrid\/?(\?.*)?$/.test(reqUrl);
-    if (!isCardRoute && !isWebhookRoute && !isHybridRoute) {
+    if (!isCardRoute && !isAuthRoute && !isWebhookRoute && !isHybridRoute) {
       return next();
     }
 
@@ -57,7 +59,11 @@ function attachApiMiddleware(
       });
 
       let webRes: Response;
-      if (isWebhookRoute) {
+      if (isAuthRoute) {
+        const authMatch = reqUrl.match(/^\/api\/auth\/([a-z-]+)\/?/i);
+        const action = authMatch?.[1]?.toLowerCase() ?? '';
+        webRes = await handleAuthActionRequest(webReq, action);
+      } else if (isWebhookRoute) {
         webRes =
           method === 'POST'
             ? await handleWebhookPushRequest(webReq)
@@ -86,9 +92,22 @@ function attachApiMiddleware(
       }
 
       res.statusCode = webRes.status;
+      const setCookies = (
+        webRes.headers as Headers & { getSetCookie?: () => string[] }
+      ).getSetCookie?.();
       webRes.headers.forEach((value, key) => {
-        res.setHeader(key, value);
+        if (key.toLowerCase() !== 'set-cookie') {
+          res.setHeader(key, value);
+        }
       });
+      if (setCookies && setCookies.length > 0) {
+        res.setHeader('Set-Cookie', setCookies);
+      } else {
+        const fallbackCookie = webRes.headers.get('set-cookie');
+        if (fallbackCookie) {
+          res.setHeader('Set-Cookie', fallbackCookie);
+        }
+      }
       res.end(await webRes.text());
     } catch (err) {
       console.error('[vite-api-middleware] error:', err);

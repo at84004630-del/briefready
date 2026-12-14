@@ -148,9 +148,16 @@ const EMPTY_BRIEF: DraftBrief = {
   exclusions: [],
 };
 
-function loadPersistedWorkspace(): PersistedWorkspace {
+function resolveStorageKey(userId?: string): string {
+  return userId ? `${STORAGE_KEY}:${userId}` : STORAGE_KEY;
+}
+
+function loadPersistedWorkspace(userId?: string): PersistedWorkspace {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const key = resolveStorageKey(userId);
+    const raw =
+      localStorage.getItem(key) ??
+      (userId && userId.startsWith('demo:') ? localStorage.getItem(STORAGE_KEY) : null);
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<PersistedWorkspace>;
       if (typeof parsed.rawRequest === 'string') {
@@ -322,8 +329,9 @@ function buildBaselineSnapshot(
   };
 }
 
-export function useBriefWorkspace() {
-  const initial = useMemo(() => loadPersistedWorkspace(), []);
+export function useBriefWorkspace(userId?: string) {
+  const initial = useMemo(() => loadPersistedWorkspace(userId), [userId]);
+  const storageKey = resolveStorageKey(userId);
   const toastTimerRef = useRef<number | null>(null);
   const skipAnalysisSyncForSigRef = useRef<string | null>(null);
 
@@ -582,11 +590,12 @@ export function useBriefWorkspace() {
         activeShareCard,
         webhookUrl,
       };
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+      localStorage.setItem(storageKey, JSON.stringify(payload));
     } catch {
       // Ignore storage quota errors in restricted browser contexts.
     }
   }, [
+    storageKey,
     rawRequest,
     domainOverride,
     selectedCustomRubricId,
